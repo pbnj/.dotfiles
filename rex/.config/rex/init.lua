@@ -271,7 +271,7 @@ rex.action({
 rex.bind("ctrl+b>t", "scratch")
 rex.bind("ctrl+b>ctrl+t", "scratch")
 
--- A program (a coding agent, or nvim) in the focused block's working
+-- A program (a coding agent, or $EDITOR) in the focused block's working
 -- directory, opened where `where` says:
 --   split   a best-fit split of the focused block (best_fit: beside it, or
 --           below it when it is taller than wide)
@@ -368,12 +368,14 @@ rex.bind("ctrl+b>a", "agent_split")
 rex.bind("ctrl+b>ctrl+a", "agent_split")
 rex.bind("ctrl+alt+cmd+enter", "agent_split")
 
+-- $EDITOR (from the login profile) in the focused block's directory. It is
+-- left unquoted so an EDITOR with arguments, such as "code -w", still works.
 rex.action({
-  name = "nvim_cwd",
-  title = "Open Neovim in Current Directory",
+  name = "editor_cwd",
+  title = "Open Editor in Current Directory",
   category = "Editor",
-  keywords = "nvim vim editor edit files cwd split here",
-  run = program_open("split", "nvim", "nvim", "."),
+  keywords = "editor EDITOR vim nvim edit files cwd split here",
+  run = program_open("split", "editor", "bash", "-c", "exec ${EDITOR:-vi} ."),
 })
 
 -- A pane that runs script (bash -lc) in cwd, then waits for a key and
