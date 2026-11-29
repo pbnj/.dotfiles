@@ -510,7 +510,8 @@ end
 --                 download cache
 --   brew_search   search formulae and casks by name and description as you
 --                 type (an empty query lists what's installed); ENTER
---                 installs the picks, ALT-D uninstalls them
+--                 uninstalls the picks marked [✓] and installs the rest,
+--                 CTRL-T shows only installed ones
 --                 (utils/.local/bin/fzf-brew-search)
 -- brew_search takes an optional starting query (rex do brew_search --args
 -- '{"query":"…"}'), which reaches bash as an argument, never as shell code.

@@ -9,59 +9,116 @@ set -eou pipefail
 # filter: it's searched once it has two or more characters. An empty query
 # lists what's installed. An optional argument is the first query.
 #
-#   ENTER   brew install (casks with --cask)
-#   ALT-D   brew uninstall, then brew autoremove
+#   ENTER   brew uninstall the picks that are installed (then brew
+#           autoremove), brew install the rest (casks with --cask)
+#   CTRL-T  toggle the scope: all packages, or only installed ones
 #
 # brew runs in the foreground and waits for a key once it's done, then the
 # picker comes back with the same query, its results reloaded. Esc quits.
 #
 # The binds call this script back with an internal subcommand:
-#   --list QUERY        print name<TAB>type<TAB>description lines
-#   --run ACTION FILE   brew ACTION the picks in FILE (fzf's {+f})
+#   --list SCOPE QUERY  print mark<TAB>name<TAB>type<TAB>description lines
+#   --run FILE          install or uninstall the picks in FILE (fzf's {+f})
+#   --toggle SCOPE      flip the scope in the file SCOPE, print fzf actions
+#
+# SCOPE is a temp file holding "all" or "installed", so the scope survives
+# the reloads after an install or uninstall.
 
 SELF="${BASH_SOURCE[0]}"
 
-# name<TAB>type<TAB>description, from brew desc --search's "==> Formulae" and
-# "==> Casks" sections, or from brew list for an empty query. brew's
-# untrusted-tap warnings go to stderr and are dropped.
+# mark<TAB>name<TAB>type<TAB>description, where mark is [✓] for an installed
+# package and [ ] otherwise, from brew desc --search's "==> Formulae" and
+# "==> Casks" sections, or from brew list for an empty query. brew desc skips
+# packages with no description, which is most font-* casks, so name matches
+# from brew search --formula/--cask follow, minus those already listed, with
+# an empty description. In the installed scope, only installed packages are
+# kept. brew's untrusted-tap warnings go to stderr and are dropped.
 list() {
-  local q="$1"
+  local scope="$1" q="$2"
   if [[ -z "${q}" ]]; then
-    brew list --formula 2>/dev/null | sed 's/$/\tformula\tinstalled/'
-    brew list --cask 2>/dev/null | sed 's/$/\tcask\tinstalled/'
+    brew list --formula -1 2>/dev/null | sed 's/^/[✓]\t/; s/$/\tformula\t/'
+    brew list --cask -1 2>/dev/null | sed 's/^/[✓]\t/; s/$/\tcask\t/'
     return 0
   fi
   [[ ${#q} -ge 2 ]] || return 0
-  brew desc --search "${q}" 2>/dev/null | awk '
+  local tmp
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand tmp now
+  trap "rm -rf '${tmp}'" RETURN
+  brew desc --search "${q}" >"${tmp}/desc" 2>/dev/null &
+  brew search --formula "${q}" >"${tmp}/formula" 2>/dev/null &
+  brew search --cask "${q}" >"${tmp}/cask" 2>/dev/null &
+  {
+    brew list --formula -1 2>/dev/null | sed 's/^/formula\t/'
+    brew list --cask -1 2>/dev/null | sed 's/^/cask\t/'
+  } >"${tmp}/installed" &
+  wait
+  awk -v formula="${tmp}/formula" -v cask="${tmp}/cask" \
+    -v installed="${tmp}/installed" -v only="$(<"${scope}")" '
+    # brew list prints a tap package'"'"'s short name, not user/tap/name.
+    function isinst(type, name) { sub(/.*\//, "", name); return (type "\t" name) in inst }
+    function emit(name, type, desc,   on) {
+      on = isinst(type, name)
+      if (only == "installed" && !on) return
+      printf "%s\t%s\t%s\t%s\n", (on ? "[✓]" : "[ ]"), name, type, desc
+    }
+    BEGIN { while ((getline line <installed) > 0) inst[line] = 1 }
     /^==> Formulae/ { type = "formula"; next }
     /^==> Casks/    { type = "cask"; next }
     type && /: / {
       i = index($0, ": ")
-      printf "%s\t%s\t%s\n", substr($0, 1, i - 1), type, substr($0, i + 2)
-    }'
+      name = substr($0, 1, i - 1)
+      seen[type "\t" name] = 1
+      emit(name, type, substr($0, i + 2))
+    }
+    END {
+      while ((getline name <formula) > 0)
+        if (name != "" && !seen["formula\t" name]++) emit(name, "formula", "")
+      while ((getline name <cask) > 0)
+        if (name != "" && !seen["cask\t" name]++) emit(name, "cask", "")
+    }' "${tmp}/desc"
 }
 
-# brew $1 the picks in the file $2: formulae and casks in separate calls,
-# casks with --cask, so a cask sharing a formula's name is still the one acted
-# on. After an uninstall, brew autoremove drops orphaned dependencies.
+# The prompt for the scope in the file $1.
+prompt() {
+  if [[ "$(<"$1")" == installed ]]; then
+    printf 'brew search (installed)> '
+  else
+    printf 'brew search> '
+  fi
+}
+
+# Uninstall the picks in the file $1 that are marked [✓] and install the rest.
+# Formulae and casks go in separate calls, casks with --cask, so a cask
+# sharing a formula's name is still the one acted on. After an uninstall,
+# brew autoremove drops orphaned dependencies.
 run() {
-  local action="$1" picks="$2" status=0
-  local name type
-  local -a formulae=() casks=()
-  while IFS=$'\t' read -r name type _; do
-    case "${type}" in
-    formula) formulae+=("${name}") ;;
-    cask) casks+=("${name}") ;;
+  local picks="$1" status=0
+  local mark name type act
+  local -a install_f=() install_c=() uninstall_f=() uninstall_c=()
+  while IFS=$'\t' read -r mark name type _; do
+    if [[ "${mark}" == '[✓]' ]]; then act=uninstall; else act=install; fi
+    case "${act}/${type}" in
+    install/formula) install_f+=("${name}") ;;
+    install/cask) install_c+=("${name}") ;;
+    uninstall/formula) uninstall_f+=("${name}") ;;
+    uninstall/cask) uninstall_c+=("${name}") ;;
     esac
   done <"${picks}"
-  if ((${#formulae[@]})); then
-    brew "${action}" "${formulae[@]}" || status=$?
+  if ((${#uninstall_f[@]})); then
+    brew uninstall "${uninstall_f[@]}" || status=$?
   fi
-  if ((${#casks[@]})); then
-    brew "${action}" --cask "${casks[@]}" || status=$?
+  if ((${#uninstall_c[@]})); then
+    brew uninstall --cask "${uninstall_c[@]}" || status=$?
   fi
-  if [[ "${action}" == uninstall ]] && ((status == 0)); then
+  if ((${#uninstall_f[@]} + ${#uninstall_c[@]})) && ((status == 0)); then
     brew autoremove || status=$?
+  fi
+  if ((${#install_f[@]})); then
+    brew install "${install_f[@]}" || status=$?
+  fi
+  if ((${#install_c[@]})); then
+    brew install --cask "${install_c[@]}" || status=$?
   fi
   echo
   # Drop keys pressed while brew ran, so only a key pressed now returns.
@@ -73,17 +130,26 @@ run() {
 
 case "${1:-}" in
 --list)
-  list "${2:-}"
+  list "$2" "${3:-}"
+  exit 0
+  ;;
+--toggle)
+  if [[ "$(<"$2")" == installed ]]; then echo all >"$2"; else echo installed >"$2"; fi
+  # fzf expands {q} in the reload once it runs it.
+  printf "change-prompt[%s]+reload:'%s' --list '%s' {q}" "$(prompt "$2")" "${SELF}" "$2"
   exit 0
   ;;
 --run)
-  run "$2" "$3"
+  run "$2"
   exit
   ;;
 esac
 
 INPUT="${1:-}"
-LIST="'${SELF}' --list {q}"
+SCOPE="$(mktemp)"
+trap 'rm -f "${SCOPE}"' EXIT
+echo all >"${SCOPE}"
+LIST="'${SELF}' --list '${SCOPE}' {q}"
 
 fzf \
   --tmux 'center,80%' \
@@ -92,12 +158,13 @@ fzf \
   --disabled \
   --query "${INPUT}" \
   --delimiter '\t' \
-  --with-nth '1,3' \
-  --header 'TAB: select / ENTER: install / ALT-D: uninstall / ESC: quit' \
-  --prompt 'brew search> ' \
+  --with-nth '1,2,4' \
+  --tabstop 4 \
+  --header 'TAB: select / ENTER: install or uninstall / CTRL-T: installed/all / ESC: quit' \
+  --prompt "$(prompt "${SCOPE}")" \
   --bind "start:reload:${LIST}" \
   --bind "change:reload:sleep 0.3; ${LIST}" \
-  --bind "enter:execute('${SELF}' --run install {+f})+clear-selection+reload:${LIST}" \
-  --bind "alt-d:execute('${SELF}' --run uninstall {+f})+clear-selection+reload:${LIST}" \
-  --preview 'if [[ {2} == cask ]]; then brew info --cask {1}; else brew info --formula {1}; fi' \
+  --bind "enter:execute('${SELF}' --run {+f})+clear-selection+reload:${LIST}" \
+  --bind "ctrl-t:transform:'${SELF}' --toggle '${SCOPE}'" \
+  --preview 'if [[ {3} == cask ]]; then brew info --cask {2}; else brew info --formula {2}; fi' \
   --preview-window 'right,60%'
