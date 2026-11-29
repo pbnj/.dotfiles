@@ -2,17 +2,14 @@ nnoremap <silent><nowait><space> <nop>
 let g:mapleader = ' '
 let g:maplocalleader = ' '
 
-""""""""""""""""""""""""""""""""""""""""
-" Built-in Plugins
-""""""""""""""""""""""""""""""""""""""""
-
 " vim-only plugins
 runtime ftplugin/man.vim
 
 " Filter quickfix list. See :h :Cfilter
 packadd! cfilter
 
-" enable built-in editorconfig
+" enable built-in editorconfig, without a colorcolumn at max_line_length
+" let g:EditorConfig_max_line_indicator = 'none'
 packadd! editorconfig
 
 " tree view
@@ -20,52 +17,11 @@ let g:netrw_liststyle = 3
 let g:netrw_keepdir = 0
 let g:netrw_keepj = ""
 
-""""""""""""""""""""""""""""""""""""""""
-" External Pulgins
-""""""""""""""""""""""""""""""""""""""""
-
-" Download plug.vim if it doesn't exist yet
-if empty(glob('~/.vim/autoload/plug.vim'))
-  silent !curl -fLo ~/.vim/autoload/plug.vim --create-dirs
-        \ https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
-endif
-
-call plug#begin()
-
-" misc
-Plug 'https://github.com/airblade/vim-rooter'
-Plug 'https://github.com/dstein64/vim-startuptime', { 'on': ['StartupTime'] }
-Plug 'https://github.com/ervandew/supertab'
-Plug 'https://github.com/junegunn/fzf', { 'dir': '~/.fzf', 'do': { -> fzf#install() } }
-Plug 'https://github.com/junegunn/fzf.vim'
-Plug 'https://github.com/machakann/vim-highlightedyank'
-Plug 'https://github.com/markonm/traces.vim'
-Plug 'https://github.com/sheerun/vim-polyglot'
-Plug 'https://github.com/wellle/targets.vim'
-
-" tpope plugins
-Plug 'https://github.com/tpope/vim-commentary'
-Plug 'https://github.com/tpope/vim-dadbod', { 'on': ['DB'] }
-Plug 'https://github.com/tpope/vim-endwise'
-Plug 'https://github.com/tpope/vim-eunuch'
-Plug 'https://github.com/tpope/vim-fugitive'
-Plug 'https://github.com/tpope/vim-rhubarb'
-Plug 'https://github.com/tpope/vim-rsi'
-Plug 'https://github.com/tpope/vim-sleuth'
-Plug 'https://github.com/tpope/vim-surround'
-Plug 'https://github.com/tpope/vim-unimpaired'
-
-call plug#end()
-
 filetype plugin indent on
-
-""""""""""""""""""""""""""""""""""""""""
-" Options
-""""""""""""""""""""""""""""""""""""""""
+syntax enable
 
 let &autoindent = 1
 let &autoread = 1
-let &background = 'dark'
 let &backspace = 'indent,eol,start'
 let &belloff = 'all'
 let &breakindent = 1
@@ -100,7 +56,7 @@ let &showmode = 1
 let &signcolumn = 'no'
 let &smartcase = 1
 let &smarttab = 1
-let &statusline = ' %f:%l:%c %m%r%h%w%q%y%{FugitiveStatusline()} '
+let &statusline = '%f:%l:%c %m%r%h%w%q'
 let &swapfile = 0
 let &ttimeout = 1
 let &ttimeoutlen = 100
@@ -124,10 +80,6 @@ if &term =~# 'xterm'
   let &termguicolors = 0
 endif
 
-""""""""""""""""""""""""""""""""""""""""
-" Mappings
-""""""""""""""""""""""""""""""""""""""""
-
 " General
 cnoremap <C-N> <c-Down>
 cnoremap <C-P> <c-Up>
@@ -135,17 +87,39 @@ inoremap <C-U> <C-G>u<C-U>
 nnoremap j gj
 nnoremap k gk
 
-""""""""""""""""""""""""""""""""""""""""
-" Abbreviations
-""""""""""""""""""""""""""""""""""""""""
+" Transparent background: let the terminal's own background show through.
+" Re-applied on every colorscheme load, including 'background' switches.
+augroup transparent_bg
+  autocmd!
+  autocmd ColorScheme * highlight Normal guibg=NONE ctermbg=NONE
+augroup END
 
-" date & time shortcuts
-inoreabbrev isod <c-r>=strftime('%Y-%m-%d')<cr>
-inoreabbrev isodt <c-r>=strftime('%Y-%m-%dT%H:%M:%S')<cr>
-inoreabbrev teh the
+colorscheme catppuccin
 
-""""""""""""""""""""""""""""""""""""""""
-" Colors
-""""""""""""""""""""""""""""""""""""""""
+" Follow the macOS light/dark appearance: set 'background' at startup and
+" re-check every few seconds (asynchronously), so catppuccin switches between
+" its light and dark palettes. Elsewhere, Vim detects the terminal's background.
+if has('mac') && executable('defaults')
+  function! s:SetBackground(output) abort
+    let l:bg = a:output =~? 'dark' ? 'dark' : 'light'
+    if &background !=# l:bg
+      let &background = l:bg
+    endif
+  endfunction
 
-colorscheme pbnj
+  function! s:PollAppearance(...) abort
+    let l:out = []
+    call job_start(['defaults', 'read', '-g', 'AppleInterfaceStyle'], {
+          \ 'out_cb': {_, msg -> add(l:out, msg)},
+          \ 'err_io': 'null',
+          \ 'exit_cb': {... -> s:SetBackground(join(l:out))},
+          \ })
+  endfunction
+
+  call s:SetBackground(system('defaults read -g AppleInterfaceStyle 2>/dev/null'))
+  call timer_start(5000, function('s:PollAppearance'), {'repeat': -1})
+  augroup appearance
+    autocmd!
+    autocmd FocusGained * call s:PollAppearance()
+  augroup END
+endif

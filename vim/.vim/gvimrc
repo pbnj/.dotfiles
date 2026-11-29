@@ -1,0 +1,13 @@
+" MacVim / GUI settings
+" Liga Input Mono: Input Mono with Fira Code ligatures (mise run liga:input-mono)
+set guifont=LigaInputMono-Regular:h16
+if has('gui_macvim')
+  set macligatures
+endif
+
+" Hide scrollbars (left, right, bottom; incl. vertical-split variants)
+set guioptions-=r
+set guioptions-=R
+set guioptions-=l
+set guioptions-=L
+set guioptions-=b
