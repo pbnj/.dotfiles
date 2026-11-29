@@ -8,7 +8,7 @@
 [[ -d "/opt/homebrew/opt/coreutils/libexec/gnubin" && ":${PATH}:" != *":/opt/homebrew/opt/coreutils/libexec/gnubin:"* ]] && PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:${PATH}"
 
 # General
-export EDITOR=nvim
+export EDITOR=vim
 export GIT_TERMINAL_PROMPT=1
 export HISTCONTROL=ignoreboth
 export GH_TELEMETRY=false
