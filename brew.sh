@@ -23,6 +23,11 @@ brew trust --formula felixkratz/formulae/sketchybar
 brew install sketchybar # custom menu bar
 brew install --cask font-sketchybar-app-font # app icons for sketchybar spaces
 
+# fonts
+
+brew install --cask font-sf-mono # apple's monospace font (mise run liga:sf-mono adds ligatures)
+brew install --cask font-input   # input mono/sans/serif (mise run liga:input-mono adds ligatures)
+
 # essentials
 
 brew install agent-browser     # browser automation cli for ai agents (uses system chrome)
