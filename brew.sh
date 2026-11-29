@@ -10,6 +10,9 @@ brew install --cask firefox       # browser
 brew tap abue-ammar/tinycast
 brew trust --cask abue-ammar/tinycast/tinycast
 brew install --cask abue-ammar/tinycast/tinycast # launcher + hotkeys + clipboard history + hyper key (caps lock)
+brew tap stablyai/orca
+brew trust --cask stablyai/orca/orca
+brew install --cask stablyai/orca/orca # agent development environment (orca.dev); not the plotly `orca` cask
 brew install --cask slack         # chat
 brew install --cask spotify       # music
 
