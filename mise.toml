@@ -14,6 +14,8 @@ prek = "0.5.9"
 ruff = "0.17.3"
 shellcheck = "0.11.0"
 stylua = "2.6.0"
+# uv runs scripts/ligaturize-names.py with its pinned fonttools.
+uv = "0.13.10"
 
 # Accessibility is granted to the binary's code signature, so a rebuild revokes
 # the grant: build only when the source changed, then re-grant once in System
@@ -34,3 +36,21 @@ run = "prek install --hook-type pre-commit --hook-type commit-msg"
 [tasks."prek:run"]
 description = "Run the prek hooks on every file"
 run = "prek run --all-files"
+
+# Ligaturized fonts are rebuilt by hand, e.g. after Apple updates SF Mono:
+# mise run liga:sf-mono liga:input-mono (see scripts/ligaturize). fontforge
+# has no mise backend, so it comes from brew.sh.
+[tasks."liga:setup"]
+description = "Clone or update Ligaturizer and check for fontforge"
+hide = true
+run = "scripts/ligaturize setup"
+
+[tasks."liga:sf-mono"]
+description = "Add Fira Code ligatures to SF Mono as Liga SF Mono"
+depends = ["liga:setup"]
+run = "scripts/ligaturize sf-mono"
+
+[tasks."liga:input-mono"]
+description = "Add Fira Code ligatures to Input Mono as Liga Input Mono"
+depends = ["liga:setup"]
+run = "scripts/ligaturize input-mono"

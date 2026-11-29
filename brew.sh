@@ -36,6 +36,7 @@ brew install direnv            # auto source .env files
 brew install docker            # docker cli
 brew install fzf               # fuzzy finder
 brew install fd                # better find
+brew install fontforge         # font editor (mise run liga:* ligaturizes fonts with it)
 brew install bat               # cat with syntax highlighting
 brew install gh                # github cli
 brew install git               # git cli

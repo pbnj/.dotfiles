@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+[[ "${DEBUG:-}" == "true" ]] && set -x
+
+# Add Fira Code's programming ligatures to monospaced fonts that lack them,
+# with Ligaturizer (github.com/ToxicFrog/Ligaturizer), and install the results
+# into ~/Library/Fonts as "Liga <family>" next to the originals.
+#
+#   ligaturize setup               clone or update Ligaturizer, check fontforge
+#   ligaturize TARGET [TARGET...]  build and install each TARGET:
+#     sf-mono      SF Mono, from /Library/Fonts (brew install --cask font-sf-mono)
+#     input-mono   the four Input Mono widths, from the font-input cask's zip,
+#                  which brew fetch downloads without installing the cask
+#
+# A TARGET may carry a liga: prefix, so `mise run liga:sf-mono liga:input-mono`
+# builds both: mise passes the second task name to the first as an argument.
+#
+# Neither license allows sharing the results: keep them out of this repo.
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIGATURIZER="${HOME}/Projects/github.com/ToxicFrog/Ligaturizer"
+FONTS_DIR="${HOME}/Library/Fonts"
+
+die() {
+  echo "ligaturize: $*" >&2
+  exit 1
+}
+
+# Only the fonts/fira submodule is needed: it holds the ligatures.
+setup() {
+  command -v fontforge >/dev/null || die "fontforge is missing: brew install fontforge"
+  if [[ -d "${LIGATURIZER}/.git" ]]; then
+    git -C "${LIGATURIZER}" pull --ff-only --quiet
+  else
+    git clone --quiet --depth 1 https://github.com/ToxicFrog/Ligaturizer "${LIGATURIZER}"
+  fi
+  git -C "${LIGATURIZER}" submodule update --init --quiet --depth 1 fonts/fira
+}
+
+# Ligaturize the font files given, then hand each original and its output to
+# ligaturize-names.py, which names the output "Liga <original names>" and
+# writes it to ~/Library/Fonts.
+build() {
+  [[ -f "${LIGATURIZER}/ligaturize.py" ]] || die "Ligaturizer is missing: run ligaturize setup"
+  local work f out
+  local -a pairs=()
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand work now
+  trap "rm -rf '${work}'" RETURN
+  for f in "$@"; do
+    out="${work}/$((${#pairs[@]} / 2))"
+    mkdir "${out}"
+    # ligaturize.py finds the Fira Code fonts by a relative path.
+    if ! (cd "${LIGATURIZER}" && fontforge -quiet -lang=py ligaturize.py "${f}" \
+      --output-dir="${out}" >"${out}.log" 2>&1); then
+      cat "${out}.log" >&2
+      die "fontforge failed on ${f}"
+    fi
+    pairs+=("${f}" "$(find "${out}" -type f \( -name '*.otf' -o -name '*.ttf' \))")
+  done
+  uv run --quiet --script "${HERE}/ligaturize-names.py" --dest "${FONTS_DIR}" "${pairs[@]}"
+}
+
+sf_mono() {
+  local -a fonts=(/Library/Fonts/SF-Mono-*.otf)
+  [[ -f "${fonts[0]}" ]] || die "SF Mono isn't installed: brew install --cask font-sf-mono"
+  build "${fonts[@]}"
+}
+
+# The zip is downloaded data: it's extracted into a fresh, empty directory.
+input_mono() {
+  local zip dir
+  brew fetch --cask --quiet font-input >/dev/null
+  zip="$(brew --cache --cask font-input)"
+  dir="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand dir now
+  trap "rm -rf '${dir}'" RETURN
+  unzip -q "${zip}" -d "${dir}"
+  local -a fonts=("${dir}"/Input_Fonts/InputMono/*/*.ttf)
+  [[ -f "${fonts[0]}" ]] || die "no Input Mono fonts in ${zip}"
+  build "${fonts[@]}"
+}
+
+(($#)) || die "usage: ligaturize setup | TARGET... (sf-mono, input-mono)"
+for target in "$@"; do
+  case "${target#liga:}" in
+  setup) setup ;;
+  sf-mono) sf_mono ;;
+  input-mono) input_mono ;;
+  *) die "unknown target: ${target}" ;;
+  esac
+done
