@@ -124,9 +124,83 @@ llm() {
                 "$@"
 }
 
-__git_branch() {
-  local branch
-  branch=$(git symbolic-ref --short HEAD 2>/dev/null) && echo " ($branch)"
+# __git_status: the colored git part of PS1, e.g. " (main|REBASE ⇡1 ⇣2 =1 +3 »1 !4 ✘1 ?2 $1)"
+#   ⇡ ahead   ⇣ behind   = conflicted   + staged   » renamed
+#   ! modified   ✘ deleted   ? untracked   $ stashes
+# One `git status` call per prompt; prints nothing outside a work tree.
+__git_status() {
+  local status line xy head='' oid='' op='' git_dir
+  local -i ahead=0 behind=0 conflicted=0 staged=0 renamed=0
+  local -i modified=0 deleted=0 untracked=0 stashed=0
+
+  status="$(git --no-optional-locks status --porcelain=v2 --branch --show-stash 2>/dev/null)" || return
+
+  while IFS= read -r line; do
+    case "${line}" in
+      '# branch.oid '*) oid="${line#\# branch.oid }" ;;
+      '# branch.head '*) head="${line#\# branch.head }" ;;
+      '# branch.ab '*)
+        read -r _ _ ahead behind <<<"${line//[+-]/}"
+        ;;
+      '# stash '*) stashed="${line#\# stash }" ;;
+      'u '*) conflicted+=1 ;;
+      '? '*) untracked+=1 ;;
+      [12]' '*)
+        xy="${line:2:2}"
+        [[ "${line}" == 2* ]] && renamed+=1
+        case "${xy:0:1}" in
+          D) deleted+=1 ;;
+          [AMT]) staged+=1 ;;
+        esac
+        case "${xy:1:1}" in
+          D) deleted+=1 ;;
+          [MT]) modified+=1 ;;
+        esac
+        ;;
+    esac
+  done <<<"${status}"
+
+  # Detached HEAD: show the short commit instead of "(detached)".
+  [[ "${head}" == '(detached)' ]] && head="${oid:0:7}"
+
+  # In-progress operation, read from the git dir (no extra git call needed
+  # beyond resolving the dir itself).
+  git_dir="$(git rev-parse --git-dir 2>/dev/null)"
+  if [[ -d "${git_dir}/rebase-merge" || -d "${git_dir}/rebase-apply" ]]; then
+    op='REBASE'
+    # HEAD is detached mid-rebase; show the branch being rebased instead.
+    local rebasing
+    rebasing="$(cat "${git_dir}"/rebase-{merge,apply}/head-name 2>/dev/null)"
+    [[ -n "${rebasing}" ]] && head="${rebasing#refs/heads/}"
+  elif [[ -f "${git_dir}/MERGE_HEAD" ]]; then
+    op='MERGE'
+  elif [[ -f "${git_dir}/CHERRY_PICK_HEAD" ]]; then
+    op='CHERRY-PICK'
+  elif [[ -f "${git_dir}/REVERT_HEAD" ]]; then
+    op='REVERT'
+  elif [[ -f "${git_dir}/BISECT_LOG" ]]; then
+    op='BISECT'
+  fi
+
+  # Colors use the terminal's 16-color palette, so they follow its theme.
+  # \001 and \002 mark them as zero-width for readline: \[ \] only work
+  # in PS1 itself, not in a command substitution's output.
+  local reset=$'\001\e[0m\002' dim=$'\001\e[2m\002' bold=$'\001\e[1m\002'
+  local red=$'\001\e[31m\002' green=$'\001\e[32m\002' yellow=$'\001\e[33m\002'
+  local blue=$'\001\e[34m\002' magenta=$'\001\e[35m\002' cyan=$'\001\e[36m\002'
+
+  local out="${magenta}${head}${reset}"
+  [[ -n "${op}" ]] && out+="${dim}|${reset}${bold}${yellow}${op}${reset}"
+  ((ahead)) && out+=" ${cyan}⇡${ahead}${reset}"
+  ((behind)) && out+=" ${cyan}⇣${behind}${reset}"
+  ((conflicted)) && out+=" ${bold}${red}=${conflicted}${reset}"
+  ((staged)) && out+=" ${green}+${staged}${reset}"
+  ((renamed)) && out+=" ${green}»${renamed}${reset}"
+  ((modified)) && out+=" ${yellow}!${modified}${reset}"
+  ((deleted)) && out+=" ${red}✘${deleted}${reset}"
+  ((untracked)) && out+=" ${blue}?${untracked}${reset}"
+  ((stashed)) && out+=" ${cyan}\$${stashed}${reset}"
+  printf ' %s(%s%s)%s' "${dim}" "${reset}${out}" "${dim}" "${reset}"
 }
 
 # fcd [dir]: cd into any directory below the current one (or below dir)
