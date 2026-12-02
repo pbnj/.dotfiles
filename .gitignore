@@ -54,3 +54,9 @@ utils/.local/bin/twingate_menu
 # uv's python shims (uv python install), symlinks into ~/.local/share/uv
 utils/.local/bin/python3.*
 /.claude/
+# Untracked tools and local extensions
+utils/.local/bin/agy
+pi/.pi/agent/extensions/orca-*.ts
+# vim temp files
+*.tmp
+*.swo
