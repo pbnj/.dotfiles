@@ -1,5 +1,5 @@
 .PHONY: osx
-osx: osx-disable-ds-store osx-disable-press-and-hold osx-disable-special-chars osx-hide-menu-bar ## disable all osx settings
+osx: osx-disable-ds-store osx-disable-press-and-hold osx-disable-special-chars osx-hide-menu-bar osx-terminal-focus-follows-mouse ## disable all osx settings
 
 .PHONY: osx-disable-ds-store
 osx-disable-ds-store: ## disable .DS-Store
@@ -18,6 +18,10 @@ osx-disable-special-chars: ## disable special characters, like emdash & smart qu
 osx-hide-menu-bar: ## auto-hide the menu bar (sketchybar replaces it)
 	defaults write NSGlobalDomain _HIHideMenuBar -bool true
 	killall SystemUIServer
+
+.PHONY: osx-terminal-focus-follows-mouse
+osx-terminal-focus-follows-mouse: ## Terminal.app: focus the window under the mouse (restart Terminal)
+	defaults write com.apple.Terminal FocusFollowsMouse -bool true
 
 # not part of `make osx`: needs sudo, and running hot in a closed bag is opt-in.
 # disablesleep is GLOBAL despite the -b/-c flags: it never lands in either
