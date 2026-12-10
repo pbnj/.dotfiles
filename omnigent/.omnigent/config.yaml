@@ -1,0 +1,20 @@
+copilot:
+  github_token_ref: keychain:copilot
+host:
+  host_id: 35e3dc2e8cda4bbf90a010ffd6ec2800
+  name: local
+providers:
+  claude:
+    cli: claude
+    default: true
+    kind: subscription
+  pi-subscription:
+    cli: pi
+    default: pi
+    kind: subscription
+
+# Built-in Smart Routing judge. Uses the standard AWS credential chain.
+llm:
+  model: bedrock/us.amazon.ergo-1.0
+  connection:
+    aws_region: us-west-2
