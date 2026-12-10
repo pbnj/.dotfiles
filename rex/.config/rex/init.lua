@@ -378,6 +378,30 @@ rex.action({
   run = program_open("split", "editor", "bash", "-c", "exec ${EDITOR:-vi} ."),
 })
 
+-- ctrl+b b: terminal-browser in a best-fit split of the focused block, in its
+-- working directory, so a relative path to an html file resolves there. An
+-- optional url (a URL, a localhost port, or an html file) opens in it, e.g.
+-- `rex do terminal_browser url=localhost:3000`; without one it opens
+-- its start page. The url reaches terminal-browser as an argument, never as
+-- shell code. (ctrl+b ctrl+b stays the literal ctrl+b for tmux.)
+rex.action({
+  name = "terminal_browser",
+  title = "Open Terminal Browser in Split Pane",
+  category = "Browser",
+  keywords = "terminal-browser web browser url localhost html preview split pane",
+  args = { url = "string?" },
+  run = function(ctx, args)
+    local url = args and args.url
+    if url and url ~= "" then
+      return program_open("split", "browser", "terminal-browser", "open", url)(
+        ctx
+      )
+    end
+    return program_open("split", "browser", "terminal-browser", "open")(ctx)
+  end,
+})
+rex.bind("ctrl+b>b", "terminal_browser")
+
 -- A pane that runs script (bash -lc) in cwd, then waits for a key and
 -- closes, so its output stays readable once it finishes (or fails, e.g.
 -- when there's no PR). A script that exits 130, stopped by the user (Esc),
