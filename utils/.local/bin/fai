@@ -60,6 +60,8 @@
 #        FAI_AGENTS="claude pi" sets the agents offered; the first
 #        installed one is the default.
 #        FAI_TEXT='...' fai pastes the text into the agent's prompt.
+#        With omni (Omnigent) installed, agents start through it, e.g.
+#        `omni claude`; the cloud agent still runs `claude --cloud`.
 
 set -uo pipefail
 [[ "${DEBUG:-}" == "true" ]] && set -x
@@ -728,12 +730,24 @@ __fai_pull() {
   done
 }
 
+# __fai_cmd <agent>: the command that starts <agent>, prefixed with omni
+# (Omnigent) when it is installed. The cloud agent is claude.ai/code, which
+# omni doesn't front, so it stays `claude --cloud`.
+__fai_cmd() {
+  if [[ "${1}" == cloud ]]; then
+    printf '%s\n' claude --cloud
+    return
+  fi
+  command -v omni >/dev/null 2>&1 && printf '%s\n' omni
+  printf '%s\n' "${1}"
+}
+
 # __fai_open <dir> <prefill>: start the default agent (the first installed
 # one in $FAI_AGENTS, else claude, copilot, pi) in a new window for <dir>,
 # with <prefill> typed into its prompt, no picker; fzf-projects-grep runs
 # this for a hit. The cloud agent is skipped, as it needs a task up front.
 __fai_open() {
-  local dir="${1}" prefill="${2:-}" all=(claude copilot pi) agent
+  local dir="${1}" prefill="${2:-}" all=(claude copilot pi) agent cmd
   [[ -n "${FAI_AGENTS:-}" ]] && read -ra all <<<"${FAI_AGENTS}"
   for agent in "${all[@]}"; do
     [[ "${agent}" != cloud ]] && command -v "${agent}" >/dev/null 2>&1 && break
@@ -743,7 +757,8 @@ __fai_open() {
     echo "fai: none of '${all[*]}' is installed" >&2
     return 1
   fi
-  __fai_launch "${dir}" "${agent}" "" "${prefill}" 0 "${agent}"
+  mapfile -t cmd < <(__fai_cmd "${agent}")
+  __fai_launch "${dir}" "${agent}" "" "${prefill}" 0 "${cmd[@]}"
 }
 
 fai() {
@@ -843,9 +858,8 @@ fai() {
   done
   __fai_pull "${dirs[@]}"
   rm -rf -- "${FAI_PULLED}"
-  cmd=("${agent}")
+  mapfile -t cmd < <(__fai_cmd "${agent}")
   if [[ "${agent}" == cloud ]]; then
-    cmd=(claude --cloud)
     if [[ $# -eq 0 ]]; then
       local task
       read -rep "Task for claude.ai/code: " -i "${url}" task || return
