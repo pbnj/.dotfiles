@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.pbnj.reminders-notify</string>
+
+    <!-- Notify for reminders in ~/.agents/REMINDERS.md that have come due (see the reminder skill).
+         Goes through sh so $HOME expands; launchd sets HOME for user agents. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>exec "$HOME/.agents/skills/reminder/scripts/reminders-notify.sh"</string>
+    </array>
+
+    <key>StartInterval</key>
+    <integer>60</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/reminders-notify.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/reminders-notify.log</string>
+</dict>
+</plist>

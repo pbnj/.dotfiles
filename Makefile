@@ -111,6 +111,12 @@ link-claude-skills: ## symlink each ~/.agents skill from agents/ into ~/.claude/
 		ln -sfn $(HOME)/.agents/skills/$$name "$$dst" && echo "linked $$dst"; \
 	done
 
+.PHONY: reminders-launchagent
+reminders-launchagent: ## load the LaunchAgent that sends macOS notifications for due reminders (run stow-agents first)
+	@launchctl bootout gui/$$(id -u)/com.pbnj.reminders-notify 2>/dev/null || true
+	launchctl bootstrap gui/$$(id -u) $(HOME)/Library/LaunchAgents/com.pbnj.reminders-notify.plist
+	@echo "First run: allow terminal-notifier in System Settings → Notifications (if it is missing, run: open -a \"$$(brew --prefix terminal-notifier)/terminal-notifier.app\")"
+
 # MACOS
 
 .PHONY: macos-change-screenshot-location

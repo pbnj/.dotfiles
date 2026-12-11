@@ -48,6 +48,7 @@ brew install git               # git cli
 brew install git-extras        # extra git utils
 brew install grep              # newer version of grep
 brew install mpv               # media player (streams YouTube via yt-dlp, no ads)
+brew install terminal-notifier # macOS notifications from the shell (reminder skill's LaunchAgent)
 brew install pre-commit        # git hook manager
 brew install tmux-mem-cpu-load # utility for showing mem & cpu load
 brew install universal-ctags   # ctags
