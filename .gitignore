@@ -62,3 +62,4 @@ pi/.pi/agent/extensions/orca-*.ts
 *.swo
 utils/.local/bin/omni
 utils/.local/bin/omnigent
+utils/.local/bin/gwscli
