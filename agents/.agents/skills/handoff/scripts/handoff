@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 # handoff: start a coding agent in a new Rex tab with a prompt from a file.
 #
-# Usage: handoff [-a claude|codex] [-C DIR] LABEL PROMPT_FILE
+# Usage: handoff [-a claude|codex] [-m MODEL] [-C DIR] LABEL PROMPT_FILE
 #
-# The agent starts as `claude PROMPT` (or `codex PROMPT`). The tab is
-# named LABEL and starts in DIR (default: the current directory). The prompt
-# reaches the agent as an argument, never as shell code. Prints the new
-# window's ID.
+# The agent starts as `claude --model MODEL PROMPT` (or `codex PROMPT`).
+# MODEL defaults to sonnet for claude; codex uses its own default unless
+# -m is given. The tab is named LABEL and starts in DIR (default: the
+# current directory). The prompt reaches the agent as an argument, never as
+# shell code. Prints the new window's ID.
 
 set -euo pipefail
 
 agent=claude
+model=
 cwd=$PWD
-while getopts "a:C:h" opt; do
+while getopts "a:m:C:h" opt; do
   case $opt in
     a) agent=$OPTARG ;;
+    m) model=$OPTARG ;;
     C) cwd=$OPTARG ;;
     h)
-      sed -n '2,10s/^# \{0,1\}//p' "$0"
+      sed -n '2,11s/^# \{0,1\}//p' "$0"
       exit 0
       ;;
     *) exit 2 ;;
@@ -26,14 +29,15 @@ done
 shift $((OPTIND - 1))
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: handoff [-a claude|codex] [-C DIR] LABEL PROMPT_FILE" >&2
+  echo "usage: handoff [-a claude|codex] [-m MODEL] [-C DIR] LABEL PROMPT_FILE" >&2
   exit 2
 fi
 label=$1
 prompt_file=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 
 case $agent in
-  claude | codex) ;;
+  claude) model=${model:-sonnet} ;;
+  codex) ;;
   *)
     echo "handoff: unsupported agent '$agent' (claude or codex)" >&2
     exit 2
@@ -49,12 +53,16 @@ command -v rex >/dev/null 2>&1 || {
 }
 
 # Runs in the new tab, under the login and interactive profile so the agent
-# has the usual PATH. $0 is the agent, $1 the prompt file.
+# has the usual PATH. $0 is the agent, $1 the prompt file, the rest the
+# agent's flags.
 # shellcheck disable=SC2016
-launch='exec "$0" "$(<"$1")"'
+launch='p=$1; shift; exec "$0" "$@" "$(<"$p")"'
+
+flags=()
+[[ -n $model ]] && flags=(--model "$model")
 
 bash_bin=$(command -v bash)
 [[ -x /opt/homebrew/bin/bash ]] && bash_bin=/opt/homebrew/bin/bash
 
 rex window new "$label" --cwd "$cwd" -- \
-  "$bash_bin" -lic "$launch" "$agent" "$prompt_file"
+  "$bash_bin" -lic "$launch" "$agent" "$prompt_file" ${flags[@]+"${flags[@]}"}

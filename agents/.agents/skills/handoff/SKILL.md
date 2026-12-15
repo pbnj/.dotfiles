@@ -12,7 +12,8 @@ description:
 # Handoff
 
 Start the agent with `scripts/handoff` in this skill's directory. It opens a new
-Rex tab and starts the agent as `claude PROMPT` (or `codex PROMPT`).
+Rex tab and starts the agent as `claude --model sonnet PROMPT` (or
+`codex PROMPT`).
 
 ## Steps
 
@@ -31,12 +32,14 @@ Rex tab and starts the agent as `claude PROMPT` (or `codex PROMPT`).
 3. Run it:
 
    ```bash
-   <skill-dir>/scripts/handoff [-a claude|codex] [-C DIR] LABEL /tmp/handoff/LABEL.md
+   <skill-dir>/scripts/handoff [-a claude|codex] [-m MODEL] [-C DIR] LABEL /tmp/handoff/LABEL.md
    ```
 
    - `LABEL` names the tab: a ticket key or a short slug (`abc-123`).
    - `-C DIR` sets the working directory (default: the current one). Use the
      repo's directory when the work is in a repo.
+   - `-m MODEL` only when the user asks for a specific model (e.g. `-m opus`).
+     Claude defaults to `sonnet`; Codex uses its own default.
    - `-a codex` only when the user asks for Codex. Other agents aren't
      supported; say so rather than starting them another way.
 
