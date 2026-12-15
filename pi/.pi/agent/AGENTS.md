@@ -2,8 +2,7 @@
 
 ## Where my repos live
 
-- All GitHub repos are cloned at `~/Projects/github.com/<owner>/<repo>` (e.g.
-  `~/Projects/github.com/pbnj/.dotfiles`).
+- All GitHub repos are cloned at `~/Projects/github.com/<owner>/<repo>`.
 - Before cloning, check whether the repo already exists there. If it does, use
   that clone: fetch the latest changes and work from it rather than cloning
   again.
@@ -12,9 +11,3 @@
   into the current directory, `/tmp` or anywhere else.
 - When I name a repo without an owner, look for it under
   `~/Projects/github.com/*/` first.
-
-## Worktrees
-
-- Create every git worktree inside the repo's root, in a directory git ignores,
-  and do branch work there rather than in the main checkout. Never put worktrees
-  in a sibling directory, `/tmp` or anywhere else outside the repo.

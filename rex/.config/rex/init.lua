@@ -884,3 +884,522 @@ rex.action({
   end,
 })
 rex.bind("ctrl+b>shift+/", "show_keymap")
+
+-- Omnigent. ctrl+b m is a prefix for these; each is in the command palette
+-- under Agents too.
+--   r  run an agent              p  run an agent with a first prompt
+--   b  background task           s  resume a past conversation
+--   a  attach to a live session  e  export a session transcript
+--   h  host status               w  open the web UI
+--   u  usage and costs           l  list agents
+--   i  list your hosts           o  run an agent on a host
+-- The server is the configured one (`omnigent config set server=URL`), else a
+-- local one already running: `omnigent config server` prints it. run --agent
+-- and resume ignore that default and need --server, so commands that start
+-- in a terminal go through OMNI_WITH_SERVER. bash -lic loads the profile so
+-- omnigent and the harnesses it spawns have the usual PATH; every value
+-- reaches bash as an argument, never as shell code.
+local OMNIGENT = os.getenv("HOME") .. "/.local/bin/omnigent"
+-- utils/.local/bin/omni-agents: the agents `run --agent` can start, built-ins
+-- and the ones installed with `omnigent agent add`. It sets its own PATH.
+local OMNI_AGENTS = os.getenv("HOME") .. "/.local/bin/omni-agents"
+local OMNI_WITH_SERVER = "server=$(omnigent config server) && cmd=$1 && shift"
+  .. ' && exec omnigent "$cmd" --server "$server" "$@"'
+
+-- omnigent SUBCOMMAND ARGS... --server SERVER in a new window, in the focused
+-- block's working directory.
+local function omni_window(ctx, label, ...)
+  local command = { BASH, "-lic", OMNI_WITH_SERVER, "bash" }
+  for _, arg in ipairs({ ... }) do
+    command[#command + 1] = arg
+  end
+  local _, err = rex.session.new_window({
+    session_id = ctx.session_id,
+    window_label = label,
+    focus = true,
+    layout = rex.layout.block({
+      flavor = "com.superlogical.terminal.shell",
+      label = label,
+      options = { shell = "none", cwd = block_cwd(ctx), command = command },
+    }),
+  })
+  if err ~= nil then
+    error(err, 0)
+  end
+  return true
+end
+
+-- A shell script in a floating layer, with the list ARGS as "$1"...; the
+-- layer closes when it exits, so scripts that print end in less or a keypress.
+local function omni_float(ctx, label, script, args)
+  local command = { BASH, "-lc", script, "bash" }
+  for _, arg in ipairs(args) do
+    command[#command + 1] = arg
+  end
+  local _, err = rex.session.new_layer({
+    bounds = { 0.1, 0.1, 0.8, 0.8 },
+    focus = true,
+    layout = rex.layout.block({
+      flavor = "com.superlogical.terminal.shell",
+      label = label,
+      options = { shell = "none", cwd = block_cwd(ctx), command = command },
+    }),
+  })
+  if err ~= nil then
+    error(err, 0)
+  end
+  return true
+end
+
+-- omnigent's output paged in a float. FORCE_COLOR keeps rich's colors
+-- through the pipe.
+local function omni_paged(label, ...)
+  local args = { ... }
+  return function(ctx)
+    return omni_float(
+      ctx,
+      label,
+      'FORCE_COLOR=1 omnigent "$@" 2>&1 | less -RS',
+      args
+    )
+  end
+end
+
+-- The palette answer, or nil when there's none (logged unless cancelled).
+local function answered(what, value, why)
+  if value == nil and why ~= "cancelled" then
+    rex.log("warn", what .. ": " .. tostring(why))
+  end
+  return value
+end
+
+-- Pick an agent; returns its name and id, or nil.
+local function pick_omni_agent(title)
+  local r, err = rex.exec({ OMNI_AGENTS, "--tsv" }, { timeout = 20 })
+  if r == nil then
+    error(err, 0)
+  end
+  if not r.ok then
+    error("omni-agents: " .. r.stderr, 0)
+  end
+  local items, ids = {}, {}
+  for line in r.stdout:gmatch("[^\n]+") do
+    local name, harness, source, id =
+      line:match("^([^\t]+)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+    if name and not ids[name] then
+      ids[name] = id
+      items[#items + 1] = {
+        id = name,
+        subtitle = harness,
+        detail = source == "user" and "yours" or "built-in",
+        icon = source == "user" and "person" or "package",
+      }
+    end
+  end
+  local name, why = rex.ui.pick({
+    title = title,
+    placeholder = "Filter agents",
+    items = items,
+  })
+  name = answered("omnigent agent", name, why)
+  return name, name and ids[name]
+end
+
+-- An agent name from args, else picked; returns name and id (id is nil when
+-- the name came from args).
+local function omni_agent_arg(args, title)
+  if args and args.agent and args.agent ~= "" then
+    return args.agent
+  end
+  return pick_omni_agent(title)
+end
+
+-- Pick one of this host's sessions (omnigent host status), newest first;
+-- returns its id, or nil.
+local function pick_omni_session(title)
+  local r, err = rex.exec(
+    { OMNIGENT, "host", "status", "--sessions", "--json" },
+    { timeout = 20 }
+  )
+  if r == nil then
+    error(err, 0)
+  end
+  if not r.ok then
+    error("omnigent host status: " .. r.stderr, 0)
+  end
+  local status, derr = rex.json.decode(r.stdout)
+  if status == nil then
+    error("omnigent host status: " .. derr, 0)
+  end
+  local sessions = {}
+  for _, daemon in ipairs(status.daemons or {}) do
+    for _, s in ipairs(daemon.sessions or {}) do
+      if not s.archived then
+        sessions[#sessions + 1] = s
+      end
+    end
+  end
+  table.sort(sessions, function(a, b)
+    return (a.updated_at or 0) > (b.updated_at or 0)
+  end)
+  local items = {}
+  for _, s in ipairs(sessions) do
+    items[#items + 1] = {
+      id = s.id,
+      title = (s.title and s.title ~= "") and s.title or s.id,
+      subtitle = (s.agent_name or s.harness or "?")
+        .. " · "
+        .. (s.workspace or ""),
+      detail = s.status,
+      icon = "terminal",
+    }
+  end
+  local id, why = rex.ui.pick({
+    title = title,
+    placeholder = "Filter sessions",
+    items = items,
+  })
+  return answered("omnigent session", id, why)
+end
+
+-- utils/.local/bin/omni-hosts: the hosts you own on the server, online first.
+local OMNI_HOSTS = os.getenv("HOME") .. "/.local/bin/omni-hosts"
+
+-- Pick one of your online hosts; returns its id and whether it's this
+-- machine, or nil.
+local function pick_omni_host(title)
+  local r, err = rex.exec({ OMNI_HOSTS, "--tsv" }, { timeout = 20 })
+  if r == nil then
+    error(err, 0)
+  end
+  if not r.ok then
+    error("omni-hosts: " .. r.stderr, 0)
+  end
+  local items, this, names = {}, {}, {}
+  for line in r.stdout:gmatch("[^\n]+") do
+    local id, name, status, here, sandbox =
+      line:match("^([^\t]+)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)")
+    if id and status == "online" then
+      this[id] = here == "this"
+      names[id] = name
+      items[#items + 1] = {
+        id = id,
+        title = name .. (here == "this" and " (this machine)" or ""),
+        subtitle = id .. (sandbox ~= "-" and (" · " .. sandbox) or ""),
+        icon = here == "this" and "terminal" or "server",
+      }
+    end
+  end
+  local id, why = rex.ui.pick({
+    title = title,
+    placeholder = "Filter hosts",
+    items = items,
+  })
+  id = answered("omnigent host", id, why)
+  return id, id and this[id], id and names[id]
+end
+
+-- Default workspace per Omnigent host name, used when the workspace prompt
+-- is left empty. The server's host record carries no home directory.
+local OMNI_HOST_WORKSPACES = {
+  -- rex host sandbox-twingate; its Omnigent host runs as user omnigent, which
+  -- can't read /home/ubuntu (mode 750).
+  ["ip-10-3-1-167"] = "/home/omnigent",
+}
+
+-- A prompt from args, else asked for.
+local function omni_prompt_arg(args, title)
+  if args and args.prompt and args.prompt ~= "" then
+    return args.prompt
+  end
+  local text, why = rex.ui.input({
+    title = title,
+    placeholder = "What should it do?",
+    confirm = "Send",
+  })
+  if text ~= nil and text:match("^%s*$") then
+    return nil
+  end
+  return answered("omnigent prompt", text, why)
+end
+
+for _, a in ipairs({
+  {
+    key = "r",
+    name = "omni_run_agent",
+    title = "Omnigent: Run Agent…",
+    keywords = "omni agent run start session harness polly debby",
+    args = { agent = "string?" },
+    run = function(ctx, args)
+      local agent = omni_agent_arg(args, "Run Omnigent agent")
+      if agent then
+        return omni_window(ctx, "omni:" .. agent, "run", "--agent", agent)
+      end
+    end,
+  },
+  {
+    key = "p",
+    name = "omni_run_prompt",
+    title = "Omnigent: Run Agent with Prompt…",
+    keywords = "omni agent run start prompt message ask review",
+    args = { agent = "string?", prompt = "string?" },
+    run = function(ctx, args)
+      local agent = omni_agent_arg(args, "Run Omnigent agent with a prompt")
+      local prompt = agent and omni_prompt_arg(args, "Prompt for " .. agent)
+      if prompt then
+        return omni_window(
+          ctx,
+          "omni:" .. agent,
+          "run",
+          "--agent",
+          agent,
+          "-p",
+          prompt
+        )
+      end
+    end,
+  },
+  {
+    -- session create needs the agent's id; with agent= from args it's looked
+    -- up by name. The float shows the new session's id; a key closes it.
+    key = "b",
+    name = "omni_background",
+    title = "Omnigent: Background Task…",
+    keywords = "omni agent session create queue headless task fire forget",
+    args = { agent = "string?", prompt = "string?" },
+    run = function(ctx, args)
+      local agent, id = omni_agent_arg(args, "Background task: agent")
+      local prompt = agent and omni_prompt_arg(args, "Task for " .. agent)
+      if not prompt then
+        return
+      end
+      local script = 'omnigent session create --agent-id "$1" -m "$2"; '
+        .. 'echo; read -rsn1 -p "Press any key to close"'
+      if id == nil then
+        script = "id=$(omni-agents --tsv"
+          .. ' | awk -F"\\t" -v n="$1" \'$1 == n { print $4; exit }\') || exit; '
+          .. '[ -n "$id" ] || { echo "No agent named $1"; read -rsn1; exit 1; }; '
+          .. 'omnigent session create --agent-id "$id" -m "$2"; '
+          .. 'echo; read -rsn1 -p "Press any key to close"'
+        id = agent
+      end
+      return omni_float(ctx, "omni:" .. agent, script, { id, prompt })
+    end,
+  },
+  {
+    key = "s",
+    name = "omni_resume",
+    title = "Omnigent: Resume Conversation…",
+    keywords = "omni resume conversation history continue past",
+    run = function(ctx)
+      return omni_window(ctx, "omni:resume", "resume")
+    end,
+  },
+  {
+    key = "a",
+    name = "omni_attach",
+    title = "Omnigent: Attach to Session…",
+    keywords = "omni attach join live session running",
+    run = function(ctx)
+      local id = pick_omni_session("Attach to Omnigent session")
+      if id then
+        return omni_window(ctx, "omni:attach", "attach", id)
+      end
+    end,
+  },
+  {
+    -- Written to ~/Downloads and revealed in Finder.
+    key = "e",
+    name = "omni_export",
+    title = "Omnigent: Export Session…",
+    keywords = "omni export session transcript jsonl save",
+    run = function()
+      local id = pick_omni_session("Export Omnigent session")
+      if not id then
+        return
+      end
+      local path = os.getenv("HOME") .. "/Downloads/" .. id .. ".jsonl"
+      local r, err = rex.exec(
+        { OMNIGENT, "session", "export", "--id", id, "--output", path },
+        { timeout = 25 }
+      )
+      if r == nil then
+        error(err, 0)
+      end
+      if not r.ok then
+        error("omnigent session export: " .. r.stderr, 0)
+      end
+      rex.exec({ "/usr/bin/open", "-R", path })
+      return { output = path }
+    end,
+  },
+  {
+    key = "h",
+    name = "omni_host_status",
+    title = "Omnigent: Host Status",
+    keywords = "omni host daemon runner sessions status health",
+    run = omni_paged("omni:host", "host", "status", "--sessions"),
+  },
+  {
+    key = "w",
+    name = "omni_web_ui",
+    title = "Omnigent: Open Web UI",
+    keywords = "omni web ui browser server dashboard",
+    run = function()
+      local r, err = rex.exec(
+        { OMNIGENT, "config", "server" },
+        { timeout = 15 }
+      )
+      if r == nil then
+        error(err, 0)
+      end
+      if not r.ok then
+        error("omnigent config server: " .. r.stderr, 0)
+      end
+      local url = r.stdout:match("^%s*(.-)%s*$")
+      rex.exec({ "/usr/bin/open", url })
+      return { output = url }
+    end,
+  },
+  {
+    key = "u",
+    name = "omni_usage",
+    title = "Omnigent: Usage & Costs",
+    keywords = "omni usage cost spend tokens billing",
+    run = omni_paged("omni:usage", "usage"),
+  },
+  {
+    key = "l",
+    name = "omni_list_agents",
+    title = "Omnigent: List Agents",
+    keywords = "omni agents list catalog installed",
+    run = function(ctx)
+      return omni_float(
+        ctx,
+        "omni agents",
+        '"$1" 2>&1 | less -S',
+        { OMNI_AGENTS }
+      )
+    end,
+  },
+  {
+    key = "i",
+    name = "omni_list_hosts",
+    title = "Omnigent: List Hosts",
+    keywords = "omni hosts machines remote sandbox list inventory",
+    run = function(ctx)
+      return omni_float(
+        ctx,
+        "omni hosts",
+        '"$1" 2>&1 | less -S',
+        { OMNI_HOSTS }
+      )
+    end,
+  },
+  {
+    -- session create --host-id needs a workspace that's an absolute path on
+    -- that host; for this machine it starts as the focused block's directory.
+    -- The float shows the new session's id; a key closes it.
+    key = "o",
+    name = "omni_run_on_host",
+    title = "Omnigent: Run Agent on Host…",
+    keywords = "omni remote host machine sandbox session create placement",
+    run = function(ctx)
+      local host, here, host_name = pick_omni_host("Run on Omnigent host")
+      if not host then
+        return
+      end
+      local agent, agent_id = pick_omni_agent("Agent to run on the host")
+      if not agent then
+        return
+      end
+      local default = here and (block_cwd(ctx) or os.getenv("HOME"))
+        or OMNI_HOST_WORKSPACES[host_name]
+      local workspace, why = rex.ui.input({
+        title = "Workspace on the host (absolute path)",
+        placeholder = default or "/home/you/project",
+        value = default,
+        confirm = "Use this workspace",
+      })
+      workspace = answered("omnigent workspace", workspace, why)
+      if not workspace then
+        return
+      end
+      workspace = workspace:match("^%s*(.-)%s*$")
+      if workspace == "" and default then
+        workspace = default
+      end
+      if not workspace:match("^/") then
+        error(
+          "Workspace must be an absolute path on the host (e.g. /home/you/project), got: "
+            .. (workspace == "" and "(empty)" or workspace),
+          0
+        )
+      end
+      local prompt = omni_prompt_arg(nil, "Task for " .. agent)
+      if not prompt then
+        return
+      end
+      -- Create the session, then attach. On this machine, `resume` opens
+      -- native sessions in their TUI (`omnigent claude`/`pi`), else the
+      -- generic `attach` REPL. On another host the CLI can't attach (native
+      -- harnesses run in tmux there and the CLI needs its socket), so open
+      -- the session in the web UI. On any failure the window stays open on
+      -- the error until a key is pressed.
+      local label = "omni:" .. agent
+      local _, err = rex.session.new_window({
+        session_id = ctx.session_id,
+        window_label = label,
+        focus = true,
+        layout = rex.layout.block({
+          flavor = "com.superlogical.terminal.shell",
+          label = label,
+          options = {
+            shell = "none",
+            cwd = block_cwd(ctx),
+            command = {
+              BASH,
+              "-lic",
+              [=[
+server=$(omnigent config server)
+if ! id=$(omnigent session create --server "$server" --host-id "$1" \
+    --workspace "$2" --agent-id "$3" -m "$4" | tail -n1) || [[ -z "$id" ]]; then
+  echo; read -rsn1 -p "Session create failed. Press any key to close"; exit 1
+fi
+url="${server%/}/c/$id"
+echo "Session $id created: $url"
+if [[ "$5" != local ]]; then
+  rex open "$url" && exit 0
+elif omnigent resume "$id" --server "$server" ||
+  omnigent attach "$id" --server "$server"; then
+  exit 0
+fi
+echo; read -rsn1 -p "Attach failed; open $url instead. Press any key to close"
+]=],
+              "bash",
+              host,
+              workspace,
+              agent_id,
+              prompt,
+              here and "local" or "remote",
+            },
+          },
+        }),
+      })
+      if err ~= nil then
+        error(err, 0)
+      end
+      return true
+    end,
+  },
+}) do
+  rex.action({
+    name = a.name,
+    title = a.title,
+    category = "Agents",
+    keywords = "omnigent " .. a.keywords,
+    args = a.args,
+    run = a.run,
+  })
+  rex.bind("ctrl+b>m>" .. a.key, a.name)
+end

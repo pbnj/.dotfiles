@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+
+# Description: List the Omnigent hosts you own on a server, online first: the
+#              machines `omnigent session create --host-id ID` can start an
+#              agent on (your laptop, a shared box running `omnigent host`, a
+#              sandbox). `omnigent host status` shows only this machine's
+#              daemons, and the server's /v1/hosts needs auth, so this asks
+#              omnigent's own Python, as omni-agents does. It reads private
+#              omnigent functions, so an omnigent upgrade may break it.
+#              Hosts other people own (another account's `omnigent host`) are
+#              not listed; the server won't start sessions on them for you.
+#              The server is --server, else the configured default
+#              (`omnigent config set server=URL`), else a local one running.
+# Dependencies: omnigent (installed with uv tool)
+# Usage: omni-hosts [--tsv] [--server URL]
+#        --tsv  print ID<TAB>NAME<TAB>STATUS<TAB>THIS<TAB>SANDBOX, no header
+#               (THIS is "this" for this machine's host; SANDBOX is the
+#               sandbox provider, e.g. modal, or "-")
+
+set -euo pipefail
+
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+
+tsv=0
+server=""
+while (($#)); do
+  case "$1" in
+    --tsv) tsv=1 ;;
+    --server)
+      server="${2:?--server needs a URL}"
+      shift
+      ;;
+    --server=*) server="${1#--server=}" ;;
+    -h | --help)
+      sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "omni-hosts: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+omnigent_bin=$(command -v omnigent) || {
+  echo "omni-hosts: omnigent not found on PATH" >&2
+  exit 1
+}
+# The interpreter omnigent's launcher runs, so its packages import.
+python=$(head -1 "$omnigent_bin" | sed 's/^#! *//')
+[[ -x "$python" ]] || {
+  echo "omni-hosts: can't find omnigent's Python (from $omnigent_bin)" >&2
+  exit 1
+}
+
+# This machine's host ids, to mark "this" (any server; ids are unique).
+this_ids=$("$omnigent_bin" host status --json 2>/dev/null |
+  "$python" -I -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+print(" ".join(d["host_id"] for d in data.get("daemons", []) if d.get("host_id")))') || true
+
+# -I keeps the current directory and PYTHON* variables out of the import path.
+rows=$("$python" -I - "$server" "$this_ids" <<'PY'
+import sys
+
+from omnigent.chat import _discovery_get
+from omnigent.cli import _is_local_server_request, _load_effective_config, _resolve_attach_server_url
+
+server = sys.argv[1] or None
+this_ids = set(sys.argv[2].split())
+if server is None:
+    configured = _load_effective_config().get("server")
+    if isinstance(configured, str) and not _is_local_server_request(configured):
+        server = configured
+url = _resolve_attach_server_url(server, server)
+if url is None:
+    sys.exit("omni-hosts: no server configured or running; run `omnigent start` "
+             "or `omnigent config set server=URL`")
+hosts = _discovery_get(url.api_base, "/v1/hosts", {}).get("hosts", [])
+hosts.sort(key=lambda h: (h.get("status") != "online", h.get("host_id") not in this_ids,
+                          h.get("name") or ""))
+
+
+def clean(value):
+    return str(value).replace("\t", " ").replace("\n", " ")
+
+
+for h in hosts:
+    print("\t".join(clean(v) for v in (
+        h.get("host_id", ""),
+        h.get("name") or "-",
+        h.get("status") or "-",
+        "this" if h.get("host_id") in this_ids else "-",
+        h.get("sandbox_provider") or "-",
+    )))
+PY
+)
+
+if ((tsv)); then
+  [[ -z "$rows" ]] || printf '%s\n' "$rows"
+else
+  { printf 'HOST ID\tNAME\tSTATUS\tTHIS\tSANDBOX\n'; [[ -z "$rows" ]] || printf '%s\n' "$rows"; } |
+    column -t -s $'\t'
+fi

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+
+# Description: List the Omnigent agents you can start with
+#              `omnigent run --agent NAME`: the server's built-ins (debby,
+#              polly, the *-native-ui agents, ...) and the ones you installed
+#              with `omnigent agent add`. `omnigent agent list` shows only the
+#              latter, and the server's /v1/agents needs auth, so this asks
+#              omnigent's own Python for the catalog it checks --agent against.
+#              It reads private omnigent functions, so an omnigent upgrade may
+#              break it.
+#              The server is --server, else the configured default
+#              (`omnigent config set server=URL`), else a local one already
+#              running.
+# Dependencies: omnigent (installed with uv tool)
+# Usage: omni-agents [--tsv] [--server URL]
+#        --tsv  print NAME<TAB>HARNESS<TAB>SOURCE<TAB>ID, no header (for scripts)
+
+set -euo pipefail
+
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+
+tsv=0
+server=""
+while (($#)); do
+  case "$1" in
+    --tsv) tsv=1 ;;
+    --server)
+      server="${2:?--server needs a URL}"
+      shift
+      ;;
+    --server=*) server="${1#--server=}" ;;
+    -h | --help)
+      sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "omni-agents: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+omnigent_bin=$(command -v omnigent) || {
+  echo "omni-agents: omnigent not found on PATH" >&2
+  exit 1
+}
+# The interpreter omnigent's launcher runs, so its packages import.
+python=$(head -1 "$omnigent_bin" | sed 's/^#! *//')
+[[ -x "$python" ]] || {
+  echo "omni-agents: can't find omnigent's Python (from $omnigent_bin)" >&2
+  exit 1
+}
+
+# -I keeps the current directory and PYTHON* variables out of the import path.
+rows=$("$python" -I - "$server" <<'PY'
+import sys
+
+from omnigent.chat import _registered_agents
+from omnigent.cli import _is_local_server_request, _load_effective_config, _resolve_attach_server_url
+
+server = sys.argv[1] or None
+if server is None:
+    configured = _load_effective_config().get("server")
+    if isinstance(configured, str) and not _is_local_server_request(configured):
+        server = configured
+url = _resolve_attach_server_url(server, server)
+if url is None:
+    sys.exit("omni-agents: no server configured or running; run `omnigent start` "
+             "or `omnigent config set server=URL`")
+# Yours first, then built-ins, each by name.
+for a in sorted(_registered_agents(url.api_base), key=lambda a: (a.source != "user", a.name)):
+    print("\t".join((a.name, a.harness or "-", a.source, a.id)))
+PY
+)
+
+if ((tsv)); then
+  printf '%s\n' "$rows"
+else
+  { printf 'NAME\tHARNESS\tSOURCE\tID\n'; printf '%s\n' "$rows"; } | column -t -s $'\t'
+fi
