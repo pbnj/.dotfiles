@@ -1,5 +1,5 @@
 ---
-name: handoff
+name: rex-handoff
 description:
   Hand work off to a new coding agent (Claude Code or Codex) in a new Rex tab.
   Use whenever the user asks to hand off, hand over, pass, or give a task,
