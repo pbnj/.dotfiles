@@ -23,6 +23,9 @@
 #              Once the session's claude.ai/code URL shows up, fai opens it
 #              in the browser too (not outside tmux and Rex, where it can't
 #              read the screen).
+#              When the omnigent CLI is installed, claude, copilot and pi
+#              start through it (`omnigent claude`, ...); the cloud agent
+#              always runs plain `claude --cloud`.
 #              A URL is a link to work on. A GitHub URL picks its repo; any
 #              other URL (a Linear issue, a blog post) is shown under the
 #              picker while you pick the repo. A pull request, issue or file
@@ -60,6 +63,7 @@
 #        FAI_AGENTS="claude pi" sets the agents offered; the first
 #        installed one is the default.
 #        FAI_TEXT='...' fai pastes the text into the agent's prompt.
+#        FAI_NO_OMNIGENT=1 starts agents without omnigent even when it's installed.
 
 set -uo pipefail
 [[ "${DEBUG:-}" == "true" ]] && set -x
@@ -460,6 +464,21 @@ __fai_icon() {
   esac
 }
 
+# __fai_cmd <agent>: print the command that starts <agent>, one word per line:
+# through omnigent's harness of that name when omnigent is installed (unless
+# FAI_NO_OMNIGENT is set), else the agent itself. The cloud agent is always
+# `claude --cloud`, which omnigent doesn't launch.
+__fai_cmd() {
+  local agent="${1}"
+  if [[ "${agent}" == cloud ]]; then
+    printf '%s\n' claude --cloud
+  elif [[ -z "${FAI_NO_OMNIGENT:-}" ]] && command -v omnigent >/dev/null 2>&1; then
+    printf '%s\n' omnigent "${agent}"
+  else
+    printf '%s\n' "${agent}"
+  fi
+}
+
 # __fai_prefill <rex|tmux> <block|pane> <text>: wait for the agent to take over
 # the terminal and settle (the screen unchanged across two samples), then type
 # <text> into its prompt without pressing Enter. Text with a newline goes as a
@@ -743,7 +762,9 @@ __fai_open() {
     echo "fai: none of '${all[*]}' is installed" >&2
     return 1
   fi
-  __fai_launch "${dir}" "${agent}" "" "${prefill}" 0 "${agent}"
+  local cmd
+  mapfile -t cmd < <(__fai_cmd "${agent}")
+  __fai_launch "${dir}" "${agent}" "" "${prefill}" 0 "${cmd[@]}"
 }
 
 fai() {
@@ -843,9 +864,8 @@ fai() {
   done
   __fai_pull "${dirs[@]}"
   rm -rf -- "${FAI_PULLED}"
-  cmd=("${agent}")
+  mapfile -t cmd < <(__fai_cmd "${agent}")
   if [[ "${agent}" == cloud ]]; then
-    cmd=(claude --cloud)
     if [[ $# -eq 0 ]]; then
       local task
       read -rep "Task for claude.ai/code: " -i "${url}" task || return
