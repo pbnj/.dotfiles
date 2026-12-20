@@ -92,12 +92,11 @@ finding. Do this before the lenses run and pass the table to them.
 
 ## 4. Review through the lenses (Full / Delta)
 
-If your harness can run read-only subagents in parallel (in Claude Code: the
-Agent tool, `general-purpose`, `run_in_background: true`, all in one message),
-launch one **read-only** subagent per lens. Otherwise apply each lens yourself,
-one at a time, with the same inputs, brief and finding format, and keep each
-lens's findings separate until step 5. Each gets: the target and its location,
-the step 1–3 outputs, its lens brief and question bank from
+If your harness can run read-only subagents in parallel, launch one
+**read-only** subagent per lens, all at once. Otherwise apply each lens
+yourself, one at a time, with the same inputs, brief and finding format, and
+keep each lens's findings separate until step 5. Each gets: the target and its
+location, the step 1–3 outputs, its lens brief and question bank from
 [lenses.md](references/lenses.md), the finding format below, and — in Delta mode
 — the prior report path with the instruction to classify each prior finding as
 resolved / persists / worsened. Tell each to read sources itself and cite

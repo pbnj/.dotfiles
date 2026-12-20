@@ -1,10 +1,10 @@
 # Targeted reviews
 
 Single-agent reviews for one question. Run steps 1–3 of SKILL.md (target,
-drivers, claims) at reduced depth, launch one read-only `general-purpose` agent
-with the brief below (or do it yourself if the target is small), then re-verify
-the High-severity rows and write the report. No lens consolidation. Filename
-suffix: `scenario-walkthrough`, `fmea`, `adr-audit`.
+drivers, claims) at reduced depth, launch one read-only subagent with the brief
+below (or do it yourself if the target is small), then re-verify the
+High-severity rows and write the report. No lens consolidation. Filename suffix:
+`scenario-walkthrough`, `fmea`, `adr-audit`.
 
 ## Scenario walkthrough
 
