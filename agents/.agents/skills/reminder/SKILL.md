@@ -116,9 +116,9 @@ Rewrite only `due:`, resolving `<when>` as in `add`, then re-sort.
 For every due or overdue item, gather evidence first, then report. Do all reads
 before asking anything.
 
-- **Slack link**: `mcp__agent-slack__message` `["list", "<permalink>"]` reads
-  the thread. Look for replies after the user's message, especially from the
-  person named in the item.
+- **Slack link**: read the thread with your Slack tool (see "Slack access"
+  below). Look for replies after the user's message, especially from the person
+  named in the item.
 - **GitHub PR/issue**: `gh pr view` / `gh issue view` (state, reviews,
   comments).
 - **Linear/Jira**: the matching MCP get-issue and comments tools.
@@ -135,12 +135,26 @@ the nudges, mark items done, or snooze. After a nudge is sent, snooze that item
 to the next business day (or the cadence the user asked for) and append
 `nudged:<date>`.
 
+## Slack access
+
+Use the first of these that works:
+
+1. **A Slack MCP server**, if your harness has one connected: its read-thread
+   tool to read, its send-message tool (as a thread reply) to send, and its
+   draft tool, if it has one, to draft.
+2. **The [agent-slack](https://github.com/stablyai/agent-slack) CLI**, if
+   `command -v agent-slack` finds it. Run `agent-slack --help` for its commands;
+   reading a thread is `agent-slack message list <permalink>`.
+
+If neither is available, say so, skip the Slack reads, and give the user the
+nudge text to post themselves.
+
 ## Auto-tracking
 
-A PostToolUse hook fires after every Slack send. When the message asks someone
-for something, `add` a follow-up yourself without asking, then report it in one
-line. Skip FYIs, thank-yous, replies that close a loop, and threads an open item
-already tracks.
+After a Slack message is sent (by you, or reported by a hook), if the message
+asks someone for something, `add` a follow-up yourself without asking, then
+report it in one line. Skip FYIs, thank-yous, replies that close a loop, and
+threads an open item already tracks.
 
 ## Outward actions
 
@@ -148,9 +162,10 @@ A nudge posts to Slack or GitHub under the user's name.
 
 - Never send one without explicit approval for that specific message in this
   conversation.
-- To send, use `["send", "<thread permalink>", "<text>"]`.
-- If the user says "just draft it", use
-  `["draft", "create", "<permalink>", "<text>"]` so it waits in Slack for them.
+- Send it as a reply in the original thread with your Slack tool.
+- If the user says "just draft it", save it as a Slack draft in that thread so
+  it waits there for them. If your Slack tool can't make drafts, give the user
+  the text to paste.
 
 Keep nudges brief, warm and specific, with no guilt-tripping, e.g. "Hi Julien —
 bumping this in case it got buried: any thoughts on X? Happy to hop on a quick
