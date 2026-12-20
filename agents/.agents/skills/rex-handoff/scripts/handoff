@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # handoff: start a coding agent in a new Rex tab with a prompt from a file.
 #
-# Usage: handoff [-a claude|codex] [-m MODEL] [-C DIR] LABEL PROMPT_FILE
+# Usage: handoff [-a claude|codex|pi] [-m MODEL] [-C DIR] LABEL PROMPT_FILE
 #
-# The agent starts as `claude --model MODEL PROMPT` (or `codex PROMPT`).
-# MODEL defaults to sonnet for claude; codex uses its own default unless
-# -m is given. The tab is named LABEL and starts in DIR (default: the
-# current directory). The prompt reaches the agent as an argument, never as
-# shell code. Prints the new window's ID.
+# The agent starts as `claude --model MODEL PROMPT`, `codex PROMPT` or
+# `pi PROMPT`. MODEL defaults to sonnet for claude; codex and pi use their
+# own defaults unless -m is given. The tab is named LABEL and starts in DIR
+# (default: the current directory). The prompt reaches the agent as an
+# argument, never as shell code. Prints the new window's ID.
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ done
 shift $((OPTIND - 1))
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: handoff [-a claude|codex] [-m MODEL] [-C DIR] LABEL PROMPT_FILE" >&2
+  echo "usage: handoff [-a claude|codex|pi] [-m MODEL] [-C DIR] LABEL PROMPT_FILE" >&2
   exit 2
 fi
 label=$1
@@ -37,9 +37,9 @@ prompt_file=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 
 case $agent in
   claude) model=${model:-sonnet} ;;
-  codex) ;;
+  codex | pi) ;;
   *)
-    echo "handoff: unsupported agent '$agent' (claude or codex)" >&2
+    echo "handoff: unsupported agent '$agent' (claude, codex or pi)" >&2
     exit 2
     ;;
 esac
