@@ -95,27 +95,16 @@ stow-bash: ## stow bash
 stow-tmux: ## stow tmux
 	stow tmux -t $(HOME)
 
-.PHONY: stow-agents
-stow-agents: ## stow agent skills into ~/.agents/skills (read by pi, copilot, opencode, codex)
-	mkdir -p $(HOME)/.agents/skills
-	stow agents -t $(HOME)
-
 .PHONY: link-claude-skills
-link-claude-skills: ## symlink each ~/.agents skill from agents/ into ~/.claude/skills
+link-claude-skills: ## symlink dotfiles agent skills directly into ~/.claude/skills
 	@mkdir -p $(HOME)/.claude/skills
-	@for d in agents/.agents/skills/*/; do \
+	@for d in $(CURDIR)/agents/.agents/skills/*/; do \
 		name=$$(basename "$$d"); dst=$(HOME)/.claude/skills/$$name; \
 		if [ -e "$$dst" ] && [ ! -L "$$dst" ]; then \
 			echo "skip $$dst: a real directory, move it aside first" >&2; continue; \
 		fi; \
-		ln -sfn $(HOME)/.agents/skills/$$name "$$dst" && echo "linked $$dst"; \
+		ln -sfn "$(CURDIR)/agents/.agents/skills/$$name" "$$dst" && echo "linked $$dst"; \
 	done
-
-.PHONY: reminders-launchagent
-reminders-launchagent: ## load the LaunchAgent that sends macOS notifications for due reminders (run stow-agents first)
-	@launchctl bootout gui/$$(id -u)/com.pbnj.reminders-notify 2>/dev/null || true
-	launchctl bootstrap gui/$$(id -u) $(HOME)/Library/LaunchAgents/com.pbnj.reminders-notify.plist
-	@echo "First run: allow terminal-notifier in System Settings → Notifications (if it is missing, run: open -a \"$$(brew --prefix terminal-notifier)/terminal-notifier.app\")"
 
 # MACOS
 
