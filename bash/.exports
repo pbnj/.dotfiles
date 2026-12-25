@@ -59,6 +59,18 @@ fi
 #   $ dockerd-rootless-setuptool.sh install
 [[ "$(uname)" == "Linux" ]] && export DOCKER_HOST=unix:///run/user/1000/docker.sock
 
+# Omnigent release features. Keep in sync with
+# ~/Library/LaunchAgents/com.pbnj.omnigent-features.plist, which sets it for the
+# desktop app: a mismatch makes the CLI respawn the local server.
+export OMNIGENT_FEATURES="factory"
+
+# Skip omnigent's check that the local server belongs to this user. It reads
+# `netstat -an -p tcp`, which prints nothing on macOS 27.2.1, so the host rejects
+# its own server and stays offline. The check stops another account on this
+# machine from posing as the server; remove this once omnigent or macOS is fixed.
+# `omni host enable` copies it into the launchd service. Restart: omni-restart
+[[ "$(uname)" == "Darwin" ]] && export OMNIGENT_LOCAL_SERVER_REUSE_OWNER_CHECK=0
+
 # # PROMPT
 export PS1='\[\e]133;A\a\]\n\w$(__git_status)\n\$ '
 # export PS1='\e]133;A\a\n\$ '

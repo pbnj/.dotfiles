@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+
+# Description: Restart the local Omnigent server and host, and wait for the host
+#              to come online. Hosts connected to other servers keep running.
+#              It (re)installs the launchd service, so both start at login.
+#              Don't shorten the steps: `omni host enable` alone can leave the
+#              old server running, and launchd relaunches a host stopped while
+#              its service is installed, which ends in two servers.
+#
+#              To run without the launchd service instead:
+#                omni server stop; omni host disable    # once
+#                omni start --server ""                 # start
+#                omni server stop                       # stop
+#              Avoid `omni stop`: it also stops hosts for other servers.
+# Dependencies: omnigent (installed with uv tool)
+# Usage: omni-restart
+
+set -euo pipefail
+
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+
+case "${1:-}" in
+  "") ;;
+  -h | --help)
+    sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "omni-restart: unknown argument: $1" >&2
+    exit 2
+    ;;
+esac
+
+# See bash/.exports: without this the host rejects its own server on macOS.
+if [[ "$(uname)" == "Darwin" ]]; then
+  export OMNIGENT_LOCAL_SERVER_REUSE_OWNER_CHECK="${OMNIGENT_LOCAL_SERVER_REUSE_OWNER_CHECK:-0}"
+fi
+
+# Remove the service first, or launchd relaunches the host and its server.
+omnigent host disable
+omnigent server stop
+omnigent host enable --server ""
+
+for _ in {1..15}; do
+  status=$(omnigent host status --server "" 2>&1) || true
+  if [[ "$status" == *host=online* ]]; then
+    echo "$status"
+    exit 0
+  fi
+  sleep 2
+done
+
+echo "$status"
+echo "omni-restart: host is not online yet; see ~/.omnigent/logs/host/" >&2
+exit 1
