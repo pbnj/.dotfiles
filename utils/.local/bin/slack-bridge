@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# slack-bridge: answer Slack messages that contain a keyword with a local
+# Claude Code session. See macos/.local/share/slack-bridge/README.md.
+exec node "$HOME/.local/share/slack-bridge/slack-bridge.mjs" "$@"

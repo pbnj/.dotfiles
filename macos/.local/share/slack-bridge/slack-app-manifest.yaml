@@ -1,0 +1,32 @@
+# Slack app for slack-bridge: api.slack.com/apps > Create New App > From a manifest.
+display_information:
+  name: slack-bridge
+  description:
+    Lets a local Claude Code session answer messages for the person who
+    installed it.
+oauth_config:
+  scopes:
+    user:
+      - channels:history # receive messages, read the thread
+      - groups:history
+      - im:history
+      - mpim:history
+      - channels:read # is the conversation shared outside the company?
+      - groups:read
+      - im:read
+      - mpim:read
+      - users:read # names in the thread
+      - chat:write # reply as you
+      - reactions:write # eyes, hourglass
+settings:
+  event_subscriptions:
+    user_events:
+      - message.channels
+      - message.groups
+      - message.im
+      - message.mpim
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
