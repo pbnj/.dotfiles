@@ -7,3 +7,6 @@
 alias ll="ls -alFh --color"
 alias grep="grep --color=auto"
 alias vi="vim --clean"
+
+alias opus="claude --model opus"
+alias fable="claude --model fable"
