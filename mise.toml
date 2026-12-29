@@ -29,6 +29,15 @@ run = [
   'swiftc -O macos/twingate/twingate_menu.swift -o "$HOME/.local/bin/twingate_menu"',
 ]
 
+[tasks."slack-bridge:menu"]
+description = "Build and open Slack Bridge.app, slack-bridge's menu bar app"
+sources = [
+  "macos/.local/share/slack-bridge/menubar/*.swift",
+  "macos/.local/share/slack-bridge/menubar/build.sh",
+]
+outputs = ["{{env.HOME}}/Applications/Slack Bridge.app/Contents/MacOS/SlackBridgeMenu"]
+run = "macos/.local/share/slack-bridge/menubar/build.sh"
+
 [tasks."prek:install"]
 description = "Install the prek git hooks (pre-commit and commit-msg)"
 run = "prek install --hook-type pre-commit --hook-type commit-msg"

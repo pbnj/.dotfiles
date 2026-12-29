@@ -66,6 +66,20 @@ Only one runs at a time. In the background it logs to
 `~/.local/state/slack-bridge/slack-bridge.log`. If Slack rejects its tokens it
 stops and stays stopped: run `login`, then `start` or `install` again.
 
+## Menu bar app
+
+`Slack Bridge.app` shows whether the bridge is running and connected, and can
+start, stop and restart it, start it at login, open its log, and copy the
+command that resumes a thread's session. From the root of the dotfiles:
+
+```sh
+mise run slack-bridge:menu # builds into ~/Applications, and opens it
+```
+
+It needs the Xcode command line tools. **Open This Menu at Login** keeps it in
+the menu bar. Quitting it leaves the bridge as it is. **Use Browser Session** is
+`--rtm`; it follows the running bridge, and changing it restarts the bridge.
+
 ## In Slack
 
 - 👀: Got it
@@ -134,4 +148,5 @@ tabs.
 
 ```sh
 node --test ~/.dotfiles/macos/.local/share/slack-bridge
+~/.dotfiles/macos/.local/share/slack-bridge/menubar/test.sh # the menu bar app
 ```
