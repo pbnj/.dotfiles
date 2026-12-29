@@ -859,6 +859,128 @@ rex.bind("ctrl+b>ctrl+l", "last_pane")
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 rex.bind("ctrl+b>ctrl+[", "pane.copy_mode.enter")
 
+-- ctrl+b q: quote reply. Pastes the selected text into the focused block's
+-- prompt as a Markdown quote ("> " before each line), with the cursor below it
+-- and nothing submitted. ctrl+b ctrl+q works too, for when ctrl is still held.
+-- Lua can't read the selection, so this copies it (pane.copy) and reads the
+-- clipboard. A program that handles the mouse itself, such as Claude Code in
+-- fullscreen, has its own selection that Rex can't see; those copy on select,
+-- so the clipboard already holds the text. With nothing selected, it quotes
+-- whatever was last copied.
+local function quote(text)
+  local lines, indent = {}, nil
+  for line in (text:gsub("\r\n?", "\n") .. "\n"):gmatch("(.-)\n") do
+    line = line:gsub("%s+$", "")
+    -- Skip blank lines at the start.
+    if line ~= "" or #lines > 0 then
+      lines[#lines + 1] = line
+    end
+    if line ~= "" then
+      local width = #line:match("^ *")
+      indent = math.min(indent or width, width)
+    end
+  end
+  while lines[#lines] == "" do
+    lines[#lines] = nil
+  end
+  if #lines == 0 then
+    return nil
+  end
+  for i, line in ipairs(lines) do
+    lines[i] = line == "" and ">" or "> " .. line:sub(indent + 1)
+  end
+  return table.concat(lines, "\n") .. "\n\n"
+end
+
+-- Without bracketed paste each newline would submit a line, and a shell would
+-- read "> word" as a redirect that truncates a file.
+local function bracketed_paste(ctx)
+  local result = rex.block.call("com.superlogical.terminal", "modes", {
+    session_id = ctx.session_id,
+    block_id = ctx.block_id,
+  })
+  for _, mode in ipairs((result and result.modes) or {}) do
+    if mode.name == "bracketed_paste" then
+      return mode.set
+    end
+  end
+  return false
+end
+
+-- The Rex app to copy from: the one that ran the action, else (for `rex do`,
+-- where that is the CLI) the first app attached to the session.
+local function app_client(ctx)
+  local result = rex.call("client.list", {})
+  local found
+  for _, client in ipairs((result and result.clients) or {}) do
+    if client.info and client.info.kind == "app" then
+      if client.client_id == ctx.client_id then
+        return client.client_id
+      end
+      for _, session_id in ipairs(client.session_ids or {}) do
+        if session_id == ctx.session_id then
+          found = found or client.client_id
+        end
+      end
+    end
+  end
+  return found
+end
+
+rex.action({
+  name = "quote_reply",
+  title = "Quote Reply",
+  description = "Paste the selected text into the prompt as a Markdown quote",
+  category = "Agents",
+  keywords = "quote reply selection selected text markdown blockquote cite",
+  run = function(ctx)
+    if not ctx.block_id then
+      error("no focused block", 0)
+    end
+    if not bracketed_paste(ctx) then
+      error("the focused program doesn't support bracketed paste", 0)
+    end
+    local client_id = app_client(ctx)
+    if client_id then
+      -- client.perform waits for the copy; rex.client.queue would run it only
+      -- after this function returns.
+      local _, err = rex.call("client.perform", {
+        client_id = client_id,
+        session_id = ctx.session_id,
+        block_id = ctx.block_id,
+        action = "pane.copy",
+        timeout_ms = 2000,
+      })
+      if err ~= nil then
+        error(err, 0)
+      end
+    end
+    -- The server may have no locale, and pbpaste needs one to print UTF-8.
+    local clip, err = rex.exec(
+      { "/usr/bin/pbpaste" },
+      { env = { LC_ALL = "en_US.UTF-8" }, timeout = 2 }
+    )
+    if clip == nil then
+      error(err, 0)
+    end
+    local text = quote(clip.stdout)
+    if not text then
+      error("nothing selected or copied to quote", 0)
+    end
+    local _, paste_err = rex.call("block.event", {
+      session_id = ctx.session_id,
+      block_id = ctx.block_id,
+      event = { type = "paste", payload = { text = text } },
+    })
+    if paste_err ~= nil then
+      error(paste_err, 0)
+    end
+    return true
+  end,
+})
+rex.bind("ctrl+b>q", "quote_reply")
+rex.bind("ctrl+b>ctrl+q", "quote_reply")
+
 -- ctrl+b ?: list every binding (rex keymap) in a floating layer, paged with
 -- less; q closes it. Rex has no "?" key name, so it's bound as shift+/.
 -- Bindings to a Lua function show as client.key.forward.
