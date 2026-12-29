@@ -5,7 +5,6 @@
 
 brew install --cask 1password     # password manager
 brew install --cask 1password-cli # password manager
-brew install --cask docker        # containers
 brew install --cask firefox       # browser
 brew tap abue-ammar/tinycast
 brew trust --cask abue-ammar/tinycast/tinycast
@@ -13,6 +12,7 @@ brew install --cask abue-ammar/tinycast/tinycast # launcher + hotkeys + clipboar
 brew tap stablyai/orca
 brew trust --cask stablyai/orca/orca
 brew install --cask stablyai/orca/orca # agent development environment (orca.dev); not the plotly `orca` cask
+brew install --cask podman-desktop # podman gui
 brew install --cask slack         # chat
 brew install --cask spotify       # music
 
@@ -31,7 +31,6 @@ brew install coreutils         # core utilities
 brew install curl              # curl
 brew install ddgr              # duckduckgo cli
 brew install direnv            # auto source .env files
-brew install docker            # docker cli
 brew install fzf               # fuzzy finder
 brew install fd                # better find
 brew install fontforge         # font editor (mise run liga:* ligaturizes fonts with it)
@@ -58,6 +57,7 @@ brew install markdownlint-cli # markdown linter
 brew install mako             # markdown linter
 brew install nmap             # network mapper
 brew install pandoc           # universal document processor
+brew install podman           # containers (first time: podman machine init --now)
 brew install prettier         # formatter
 brew install ripgrep          # better grep
 brew install shellcheck       # shell/bash linter
