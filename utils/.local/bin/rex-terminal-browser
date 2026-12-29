@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# rex-terminal-browser -- terminal-browser at the scale of the screen Rex is on.
+#
+# Usage: rex-terminal-browser ARGS... (as for terminal-browser)
+#
+# Under Rex, terminal-browser can't find the terminal's window (shells descend
+# from the Rex server, not the app), so it takes the scale of the screen the
+# mouse is on, which can zoom pages to 2x on a 1x monitor. Instead, this sets
+# PIXEL_DISPLAY_SCALE from the Rex block's cell height: about 21px on a 1x
+# screen and twice that on a Retina one, at the current font size. An existing
+# PIXEL_DISPLAY_SCALE, or a size that can't be read, is left alone.
+#
+# Dependencies: terminal-browser; jq
+
+set -euo pipefail
+[[ "${DEBUG:-}" == "true" ]] && set -x
+
+if [[ -z "${PIXEL_DISPLAY_SCALE:-}" && -n "${REX_BLOCK:-}" ]]; then
+  height="$(rex block call size --block "${REX_BLOCK}" 2>/dev/null |
+    jq -r '.cell_height_px // 0')" || height=0
+  if ((height >= 32)); then
+    export PIXEL_DISPLAY_SCALE=2
+  elif ((height > 0)); then
+    export PIXEL_DISPLAY_SCALE=1
+  fi
+fi
+
+exec terminal-browser "$@"

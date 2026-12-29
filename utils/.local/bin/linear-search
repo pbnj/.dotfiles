@@ -12,7 +12,8 @@
 #
 # TAB marks several issues. ENTER runs fai once per issue, in turn, so each can
 # go to its own directory and agent; ESC in fai skips that issue. CTRL-V views
-# an issue in full, paged; CTRL-O opens it in the browser; CTRL-Y copies its
+# an issue in full, paged; CTRL-O opens it in the browser; CTRL-T opens it in
+# terminal-browser, in the picker's pane, until you quit it; CTRL-Y copies its
 # URL. ESC quits.
 #
 # Dependencies: the linear CLI, logged in; fzf; jq; bat (for the preview); fai
@@ -89,13 +90,14 @@ main() {
     --delimiter='\t' \
     --with-nth=3 \
     --prompt='Search Linear> ' \
-    --header='ENTER: send to fai / TAB: mark / CTRL-V: view / CTRL-O: browser / CTRL-Y: copy URL' \
+    --header='ENTER: send to fai / TAB: mark / CTRL-V: view / CTRL-O: browser / CTRL-T: terminal browser / CTRL-Y: copy URL' \
     --reverse \
     --preview='[[ -n {2} ]] && linear issue view --no-pager --no-comments {2} | bat -pl md --color=always' \
     --preview-window='right,50%,wrap,<120(down,50%,wrap)' \
     --bind="change:reload(${q} --search {q})" \
     --bind="ctrl-v:execute([[ -n {2} ]] && linear issue view {2} | bat -l md --paging=always --style=plain --color=always)" \
     --bind="ctrl-o:execute-silent([[ -n {1} ]] && ${q} --open {1})" \
+    --bind="ctrl-t:execute([[ -n {1} ]] && rex-terminal-browser open {1})" \
     --bind="ctrl-y:execute-silent([[ -n {1} ]] && ${q} --copy {1})" |
     awk -F'\t' 'NF >= 3 { print $1 }')" || exit 0
 

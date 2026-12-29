@@ -393,11 +393,15 @@ rex.action({
   run = function(ctx, args)
     local url = args and args.url
     if url and url ~= "" then
-      return program_open("split", "browser", "terminal-browser", "open", url)(
-        ctx
-      )
+      return program_open(
+        "split",
+        "browser",
+        "rex-terminal-browser",
+        "open",
+        url
+      )(ctx)
     end
-    return program_open("split", "browser", "terminal-browser", "open")(ctx)
+    return program_open("split", "browser", "rex-terminal-browser", "open")(ctx)
   end,
 })
 rex.bind("ctrl+b>b", "terminal_browser")
@@ -521,6 +525,114 @@ for _, a in ipairs({
         bounds = a.bounds,
         focus = true,
         layout = layout,
+      })
+      if err ~= nil then
+        error(err, 0)
+      end
+      return true
+    end,
+  })
+end
+
+-- More terminal-browser, command palette only, no keys.
+--   terminal_browser_window   terminal-browser in a new window
+--   terminal_browser_float    terminal-browser in a floating layer
+--   terminal_browser_new_tab  a new tab in the browser of the focused window,
+--                             or a new browser in a split when it has none
+-- Each takes an optional url, as terminal_browser does.
+for _, a in ipairs({
+  { where = "window", title = "New Window", keywords = "tab" },
+  { where = "float", title = "Floating Window", keywords = "layer popup" },
+}) do
+  rex.action({
+    name = "terminal_browser_" .. a.where,
+    title = "Open Terminal Browser in " .. a.title,
+    category = "Browser",
+    keywords = "terminal-browser web browser url localhost html preview "
+      .. a.keywords,
+    args = { url = "string?" },
+    run = function(ctx, args)
+      local url = args and args.url
+      if url == "" then
+        url = nil
+      end
+      return program_open(
+        a.where,
+        "browser",
+        "rex-terminal-browser",
+        "open",
+        url
+      )(ctx)
+    end,
+  })
+end
+
+rex.action({
+  name = "terminal_browser_new_tab",
+  title = "Terminal Browser: New Tab",
+  category = "Browser",
+  keywords = "terminal-browser web browser url localhost html preview",
+  args = { url = "string?" },
+  run = function(ctx, args)
+    local command = { BASH, "-lc", 'rex-terminal-browser new-tab "$@"', "bash" }
+    if args and args.url and args.url ~= "" then
+      command[#command + 1] = args.url
+    end
+    -- REX_BLOCK tells terminal-browser which window to look in, and the cwd
+    -- resolves a relative path to an html file.
+    local result, err = rex.exec(command, {
+      cwd = block_cwd(ctx),
+      env = { REX_BLOCK = ctx.block_id or "" },
+      timeout = 20,
+    })
+    if result == nil then
+      error(err, 0)
+    end
+    if not result.ok then
+      error("terminal-browser new-tab: " .. result.stderr, 0)
+    end
+    return true
+  end,
+})
+
+-- terminal-browser's housekeeping, in a floating layer that waits for a key
+-- (see watch_pane). clear-browsing-data asks before it clears.
+for _, a in ipairs({
+  {
+    name = "ls",
+    title = "List Browsers and Tabs",
+    keywords = "ls list running tabs",
+    script = "terminal-browser ls --all",
+  },
+  {
+    name = "clear_data",
+    title = "Clear Browsing Data",
+    keywords = "clear cookies cache site data sign out",
+    script = "terminal-browser clear-browsing-data",
+  },
+  {
+    name = "upgrade",
+    title = "Upgrade",
+    keywords = "upgrade update latest version",
+    script = "terminal-browser upgrade",
+  },
+  {
+    name = "shutdown",
+    title = "Shut Down (Close All Browsers)",
+    keywords = "shutdown quit stop kill daemon close",
+    script = "terminal-browser shutdown",
+  },
+}) do
+  rex.action({
+    name = "terminal_browser_" .. a.name,
+    title = "Terminal Browser: " .. a.title,
+    category = "Browser",
+    keywords = "terminal-browser web browser " .. a.keywords,
+    run = function()
+      local _, err = rex.session.new_layer({
+        bounds = { 0.2, 0.2, 0.6, 0.6 },
+        focus = true,
+        layout = watch_pane("terminal-browser", a.script),
       })
       if err ~= nil then
         error(err, 0)
@@ -698,8 +810,14 @@ end
 --   f  a fuzzy-picked file, as a permalink (utils/.local/bin/fzf-gh-browse)
 --   l  a fuzzy-picked line, as a permalink
 
-local function gh_pick(mode)
+local function gh_pick(mode, terminal_browser)
   return function(ctx)
+    local command = { BASH, "-lc", 'fzf-gh-browse "$@"', "bash" }
+    if terminal_browser then
+      command[#command + 1] = "--terminal-browser"
+      command[#command + 1] = ctx.block_id or ""
+    end
+    command[#command + 1] = mode
     rex.session.new_layer({
       bounds = { 0.1, 0.1, 0.8, 0.8 },
       focus = true,
@@ -709,7 +827,7 @@ local function gh_pick(mode)
         options = {
           shell = "none",
           cwd = block_cwd(ctx),
-          command = { BASH, "-lc", 'fzf-gh-browse "$0"', mode },
+          command = command,
         },
       }),
     })
@@ -778,6 +896,61 @@ for _, a in ipairs({
     run = a.run,
   })
   rex.bind("ctrl+b>o>" .. a.key, a.name)
+end
+
+-- The Linear and GitHub views and opens above, in terminal-browser in a
+-- best-fit split of the focused block. Command palette only, no keys.
+for _, a in ipairs({
+  {
+    name = "linear_view_terminal_browser",
+    title = "Linear: View Task",
+    category = "Linear",
+    keywords = "linear ticket task bug issue show read scrollback url",
+    run = url_picker("--terminal-browser --linear"),
+  },
+  {
+    name = "gh_terminal_browser_repo",
+    title = "GitHub: Open Repo",
+    category = "GitHub",
+    keywords = "github repository browse",
+    run = url_picker("--terminal-browser --repo"),
+  },
+  {
+    name = "gh_terminal_browser_pr",
+    title = "GitHub: Open PR",
+    category = "GitHub",
+    keywords = "github pull request review",
+    run = url_picker("--terminal-browser --pr"),
+  },
+  {
+    name = "gh_terminal_browser_checks",
+    title = "GitHub: Open PR Checks",
+    category = "GitHub",
+    keywords = "github ci actions build status failing",
+    run = url_picker("--terminal-browser --checks"),
+  },
+  {
+    name = "gh_terminal_browser_file",
+    title = "GitHub: Open File (Permalink)",
+    category = "GitHub",
+    keywords = "source link",
+    run = gh_pick("files", true),
+  },
+  {
+    name = "gh_terminal_browser_line",
+    title = "GitHub: Open Line (Permalink)",
+    category = "GitHub",
+    keywords = "source link blame",
+    run = gh_pick("lines", true),
+  },
+}) do
+  rex.action({
+    name = a.name,
+    title = a.title .. " in Terminal Browser",
+    category = a.category,
+    keywords = "terminal-browser split pane " .. a.keywords,
+    run = a.run,
+  })
 end
 
 -- ctrl+b l: go back to the block focused before this one, switching windows

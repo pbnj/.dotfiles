@@ -10,7 +10,8 @@
 #              a Jira issue or a Confluence page with `twg` (Atlassian's
 #              Teamwork Graph CLI, rendered as Markdown with bat); any other
 #              URL, and every URL on CTRL-B, opens in the browser. With a flag,
-#              ENTER opens the browser.
+#              ENTER opens the browser. With --terminal-browser, ENTER (flag
+#              or not) opens each in terminal-browser in a split instead.
 #              The preview pane shows the highlighted URL with the same
 #              viewer (a PR or issue without its comments); CTRL-/ toggles it.
 #              Linear issue IDs (ENG-123) are listed too, as their issue URL,
@@ -34,7 +35,8 @@
 #               without it only URLs are listed); twg, logged in, to view
 #               Jira and Confluence (optional: without it they open in the
 #               browser); bat (optional) to color Markdown
-# Usage: fzf-urls [--url|--linear|--jira|--confluence|--repo|--pr|--checks]
+# Usage: fzf-urls [--terminal-browser]
+#                 [--url|--linear|--jira|--confluence|--repo|--pr|--checks]
 #                 [PANE|BLOCK]
 #        fzf-urls --open-split PANE|BLOCK URL... (ENTER without a flag)
 #        fzf-urls --preview URL (fzf's preview)
@@ -119,14 +121,20 @@ open_split() {
     dir="$(rex-best-fit "${target}" 2>/dev/null)" || dir=right
   fi
   for url in "$@"; do
-    if ! viewer "${url}"; then
+    if [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" ]]; then
+      # The pane closes with the browser, unless it fails to start.
+      # shellcheck disable=SC2016 # $1 expands in the split's bash
+      view_script='rex-terminal-browser open "$1" || read -rsn1 -p "Press any key to close"'
+      view_args=("${url}")
+    elif viewer "${url}"; then
+      # Keep the output on screen until a key is pressed; the block scrolls
+      # it, so no pager.
+      view_script="export GH_PAGER=cat PAGER=cat; ${view_script}
+        ((\$? == 130)) || read -rsn1 -p 'Press any key to close'"
+    else
       open "${url}"
       continue
     fi
-    # Keep the output on screen until a key is pressed; the block scrolls
-    # it, so no pager.
-    view_script="export GH_PAGER=cat PAGER=cat; ${view_script}
-      ((\$? == 130)) || read -rsn1 -p 'Press any key to close'"
     case "${target}" in
     %*)
       tmux split-window -h -t "${target}" -- \
@@ -249,6 +257,12 @@ if [[ "${1:-}" == "--open-split" ]]; then
   shift 2
   open_split "$@"
   exit
+fi
+
+# Exported, so --open-split, run by fzf, sees it.
+if [[ "${1:-}" == "--terminal-browser" ]]; then
+  export FZF_URLS_TERMINAL_BROWSER=1
+  shift
 fi
 
 only=""
@@ -461,6 +475,10 @@ case "${only}" in
   header='<TAB>: select  <ENTER>: view in split  <CTRL-B>: browser  <CTRL-/>: preview'
   ;;
 esac
+if [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" ]]; then
+  enter="become:'$0' --open-split '${target}' {+1}"
+  header='<TAB>: select  <ENTER>: terminal browser  <CTRL-B>: browser  <CTRL-/>: preview'
+fi
 
 single=()
 [[ -n "${only}" ]] &&

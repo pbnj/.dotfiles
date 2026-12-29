@@ -9,12 +9,20 @@
 #              they can drift from the permalink when the file has local
 #              changes.
 # Dependencies: brew install fzf gh ripgrep bat
-# Usage: fzf-gh-browse [files|lines]
+# Usage: fzf-gh-browse [--terminal-browser BLOCK] [files|lines]
+#        --terminal-browser opens the link in terminal-browser, in a split of
+#        the Rex block BLOCK, instead of the browser.
 #        files (the default) lists git ls-files; lines lists every line of the
 #        tracked files (rg respects .gitignore).
 
 set -euo pipefail
 [[ "${DEBUG:-}" == "true" ]] && set -x
+
+block=""
+if [[ "${1:-}" == "--terminal-browser" ]]; then
+  block="${2:?block}"
+  shift 2
+fi
 
 mode="${1:-files}"
 
@@ -29,12 +37,27 @@ sha="$(git rev-parse --verify --quiet '@{upstream}' 2>/dev/null ||
   git rev-parse --verify --quiet "$(git config branch."$(git branch --show-current)".remote 2>/dev/null || echo origin)/HEAD" ||
   git rev-parse HEAD)"
 
+# browse <path[:lines]>: open its permalink
+browse() {
+  if [[ -z "${block}" ]]; then
+    gh browse --commit="${sha}" "${1}" </dev/null
+    return
+  fi
+  local url dir
+  url="$(gh browse --no-browser --commit="${sha}" "${1}" </dev/null)"
+  dir="$(rex-best-fit "${block}" 2>/dev/null)" || dir=right
+  # shellcheck disable=SC2016 # $1 expands in the split's bash
+  rex split -b "${block}" --split "${dir}" --shell=none --label browser -- \
+    "$(command -v bash)" -lc 'rex-terminal-browser open "$1" || read -rsn1 -p "Press any key to close"' \
+    bash "${url}" >/dev/null
+}
+
 case "${mode}" in
   files)
     path="$(git ls-files | fzf --reverse --select-1 \
       --prompt "file> " \
       --preview 'bat --color=always --style=numbers {}')" || exit 0
-    exec gh browse --commit="${sha}" "${path}"
+    browse "${path}"
     ;;
   lines)
     # TAB marks several lines. The marked lines of each file open as one
@@ -58,7 +81,7 @@ case "${mode}" in
         }
       }
     ' <<<"${picks}" | while IFS= read -r target; do
-      gh browse --commit="${sha}" "${target}" </dev/null
+      browse "${target}"
     done
     ;;
   *)

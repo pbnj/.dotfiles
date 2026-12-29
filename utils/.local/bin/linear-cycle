@@ -17,7 +17,8 @@
 #
 # TAB marks several issues. ENTER runs fai once per issue, in turn, so each can
 # go to its own directory and agent; ESC in fai skips that issue. CTRL-V views
-# an issue in full, paged; CTRL-O opens it in the browser; CTRL-Y copies its
+# an issue in full, paged; CTRL-O opens it in the browser; CTRL-T opens it in
+# terminal-browser, in the picker's pane, until you quit it; CTRL-Y copies its
 # URL; CTRL-R refreshes the list. ESC quits.
 #
 # Dependencies: the linear CLI, logged in; fzf; jq; bat (for the preview); fai
@@ -155,7 +156,7 @@ main() {
     --delimiter='\t' \
     --with-nth=3 \
     --prompt='My cycle> ' \
-    --header='ENTER: send to fai / TAB: mark / ALT-S: status / CTRL-V: view / CTRL-O: browser / CTRL-Y: copy URL / CTRL-R: refresh' \
+    --header='ENTER: send to fai / TAB: mark / ALT-S: status / CTRL-V: view / CTRL-O: browser / CTRL-T: terminal browser / CTRL-Y: copy URL / CTRL-R: refresh' \
     --footer="$(footer)" \
     --reverse \
     --preview='linear issue view --no-pager --no-comments {2} | bat -pl md --color=always' \
@@ -163,6 +164,7 @@ main() {
     --bind="alt-s:execute(${q} --pick)+reload-sync(${q} --list)+transform-footer(${q} --footer)" \
     --bind="ctrl-v:execute(linear issue view {2} | bat -l md --paging=always --style=plain --color=always)" \
     --bind="ctrl-o:execute-silent(${q} --open {1})" \
+    --bind="ctrl-t:execute(rex-terminal-browser open {1})" \
     --bind="ctrl-y:execute-silent(${q} --copy {1})" \
     --bind="ctrl-r:reload-sync(${q} --refresh; ${q} --list)+transform-footer(${q} --footer)" |
     cut -f1)" || exit 0
