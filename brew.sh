@@ -16,13 +16,6 @@ brew install --cask stablyai/orca/orca # agent development environment (orca.dev
 brew install --cask slack         # chat
 brew install --cask spotify       # music
 
-# menu bar
-
-brew tap FelixKratz/formulae
-brew trust --formula felixkratz/formulae/sketchybar
-brew install sketchybar # custom menu bar
-brew install --cask font-sketchybar-app-font # app icons for sketchybar spaces
-
 # fonts
 
 brew install --cask font-sf-mono # apple's monospace font (mise run liga:sf-mono adds ligatures)
