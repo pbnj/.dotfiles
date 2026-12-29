@@ -94,7 +94,7 @@ augroup transparent_bg
   autocmd ColorScheme * highlight Normal guibg=NONE ctermbg=NONE
 augroup END
 
-colorscheme catppuccin
+colorscheme default
 
 " Follow the macOS light/dark appearance: set 'background' at startup and
 " re-check every few seconds (asynchronously), so catppuccin switches between
