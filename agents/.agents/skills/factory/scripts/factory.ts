@@ -18,44 +18,62 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   ASSETS,
+  type CheckRun,
   Factory,
   FactoryError,
   type Job,
   OPEN,
+  SHIP_LEVELS,
+  type ShipLevel,
   attempt,
   edges,
   emit,
   ext,
   gitRoot,
   now,
-  pickModel,
   run,
   warn,
 } from "./lib/core";
-import { dashboardDir, writeDashboard } from "./lib/dashboard";
-import { diagnose } from "./lib/doctor";
+import { diagnose, harnessWarnings } from "./lib/doctor";
 import {
+  BUILTIN_VERDICTS,
   acknowledge,
-  addResult,
-  artifactPath,
   block,
+  checkRun,
   current,
   decide,
   enter,
-  fire,
   head,
   log,
+  reaches,
+  recordPr,
+  submitCheck,
   submitResult,
   verdicts,
   view,
   writeBrief,
 } from "./lib/engine";
+import { hasChecks } from "./lib/checks";
 import { inspectPr } from "./lib/github";
-import { agentUsage } from "./lib/usage";
+import {
+  SUBAGENT,
+  command,
+  execute,
+  killGroup,
+  newAgentId,
+  newRun,
+  readRun,
+  resolveHarness,
+  runAlive,
+  saveRun,
+  stepRuns,
+} from "./lib/harness";
+import { serve, startDashboard, stopDashboard } from "./lib/server";
+import { agentUsage, isAgentId } from "./lib/usage";
+import { listening, pidAlive, waitForDecision } from "./lib/wait";
 
 const USAGE = `Usage: factory <command>
 
@@ -63,17 +81,24 @@ const USAGE = `Usage: factory <command>
   doctor                                  check the definition
   new --title T --request-file F [--id KEY] [--source URL]
   new --automation NAME                   start a job
+      [--ship pr|green|merge|deploy]      how far this job ships
   status [job] [--all]                    open jobs, or one job in detail
   next <job>                              write the brief for the current step
-  submit <job> --step S --verdict V [-m TEXT] [--pr N] [--agent ID]
+  work <job> --step S [--check ID] [-m TEXT] [--timeout S]
+                                          run a worker that uses another agent
+  submit <job> --step S [--check ID] --verdict V [-m TEXT] [--agent ID]
+  attach <job> --step S [--check ID] --agent ID
+                                          note a subagent working on the step
   approve <job> [choice] [-m TEXT]        decide the open gate
   reject <job> -m TEXT
   retry <job> [-m TEXT]                   restart a blocked job
+  wait <job> [--timeout S]                block until the job no longer needs you
   cancel <job> [-m TEXT]
   clean                                   remove worktrees of finished jobs
+  pr <job> --pr <number or URL>           record the job's pull request
   pr-wait <job> [--timeout S] [--interval S] [--ack]
   merge <job>                             merge the PR if it is approved and green
-  visualize [--no-open]                   open the dashboard`;
+  dashboard [--no-open] [--stop]          serve the live board and open it`;
 
 type Flags = Record<string, string | boolean | undefined>;
 interface Args {
@@ -86,6 +111,32 @@ interface Args {
 }
 const origin = (f: Factory) =>
   attempt(["git", "remote", "get-url", "origin"], f.root);
+
+/** A decision from the page needs a session to carry it on. */
+function handOff(f: Factory, job: Job) {
+  job.handoff = { at: now(), listening: listening(f.jobDir(job)) };
+}
+
+/** A decision from the page only counts for what was on screen. */
+function checkShown(job: Job, step?: string, seen?: string) {
+  if (step && step !== job.step) {
+    throw new FactoryError(
+      `${job.id} has moved on from ${step} to ${job.step ?? job.status}`,
+    );
+  }
+  if (seen && job.gate && seen !== job.gate.sha256) {
+    throw new FactoryError(
+      "the result changed since it was shown; read it again",
+    );
+  }
+}
+
+const seconds = (a: Args, name: string, fallback: number) => {
+  const n = Number(a.text(name) ?? fallback);
+  if (!Number.isFinite(n) || n < 0)
+    throw new FactoryError(`--${name} must be a number of seconds`);
+  return n * 1000;
+};
 
 /** Load a job under the lock, change it, save it and print where it stands. */
 function change(f: Factory, key: string, fn: (job: Job) => void) {
@@ -149,11 +200,12 @@ function doctor(f: Factory) {
     Object.values(f.config().blueprint?.stages ?? {}).some((s) => ext(s).action)
   ) {
     if (!attempt(["gh", "auth", "status"]).ok) {
-      warnings.push("gh is not logged in; the PR and merge stages will fail");
+      warnings.push("gh is not logged in; the ship stage will fail");
     }
     if (!origin(f).ok)
-      warnings.push("no origin remote; the PR stage will fail");
+      warnings.push("no origin remote; the ship stage will fail");
   }
+  if (!errors.length) warnings.push(...harnessWarnings(f));
   if (!attempt(["git", "check-ignore", "-q", join(f.jobs, "x")], f.root).ok) {
     warnings.push(
       ".factory/jobs is not gitignored; job state may contain ticket text",
@@ -165,7 +217,12 @@ function doctor(f: Factory) {
 
 function newJob(f: Factory, a: Args) {
   const cfg = f.config();
-  const problems = diagnose(f);
+  const asked = a.text("ship") as ShipLevel | undefined;
+  if (asked && !SHIP_LEVELS.includes(asked)) {
+    throw new FactoryError(`--ship must be one of ${SHIP_LEVELS.join(", ")}`);
+  }
+  const ship = asked ?? ext(cfg).ship?.until ?? "deploy";
+  const problems = diagnose(f, ship);
   if (problems.length) {
     throw new FactoryError(
       `factory definition is invalid:\n- ${problems.join("\n- ")}`,
@@ -245,6 +302,7 @@ function newJob(f: Factory, a: Args) {
       branchCount: 1,
       base,
       baseSha: "",
+      ship,
       pr: null,
       pastPrs: [],
       gate: null,
@@ -258,14 +316,17 @@ function newJob(f: Factory, a: Args) {
       approvals: [],
       results: [],
       history: [],
+      handoff: null,
       usage: {},
+      agents: {},
+      checks: {},
       blueprint: cfg.blueprint,
     };
     job.baseSha = head(job);
     mkdirSync(f.jobDir(job), { recursive: true });
     writeFileSync(join(f.jobDir(job), "request.md"), request);
     log(job, "created", { source });
-    enter(job, start);
+    enter(f, job, start);
     f.save(job);
     return view(f, job);
   });
@@ -297,19 +358,246 @@ function status(f: Factory, a: Args) {
 function next(f: Factory, a: Args) {
   const out = f.locked(() => {
     const job = f.job(a.job());
-    if (job.status === "waiting") {
+    const { status, handoff } = job;
+    job.handoff = null; // this session has picked it up
+    if (status === "waiting") {
       job.status = "running";
       log(job, "resumed", { step: job.step });
-      f.save(job);
     }
+    if (status === "waiting" || handoff) f.save(job);
     if (job.status !== "running") return view(f, job);
+    if (hasChecks(current(job).stage)) return nextChecks(f, job);
     const brief = writeBrief(f, job);
     const { meta } = f.worker(current(job).stage.worker);
-    const model =
-      pickModel(meta) ?? pickModel(f.config().workerDefaults) ?? "inherit";
-    return { ...view(f, job), brief, model };
+    const { type, model } = resolveHarness(f.config(), meta);
+    return {
+      ...view(f, job),
+      brief,
+      model: model ?? "inherit",
+      harness: type,
+      // Another coding agent can't be a subagent: `work` runs it.
+      ...(type !== SUBAGENT && {
+        inline: false,
+        work: `factory work ${job.id} --step ${job.step}`,
+      }),
+    };
   });
   emit(out);
+}
+
+/** A brief per check; the foreman starts every unfinished one at once. */
+function nextChecks(f: Factory, job: Job) {
+  const step = job.step!;
+  const alive = new Set(
+    stepRuns(f.jobDir(job), step)
+      .filter(runAlive)
+      .map((r) => r.check),
+  );
+  const checks = job.checks[step]!.map((r) => {
+    const open = !r.verdict;
+    return {
+      id: r.id,
+      check: r.check,
+      brief: writeBrief(f, job, r),
+      artifact: r.artifact,
+      harness: r.type,
+      model: r.model ?? "inherit",
+      done: !open,
+      ...(r.verdict && { verdict: r.verdict }),
+      ...(open &&
+        r.type !== SUBAGENT && {
+          work: `factory work ${job.id} --step ${step} --check ${r.id}`,
+        }),
+      ...(open && alive.has(r.id) && { running: true }),
+    };
+  });
+  return { ...view(f, job), checks };
+}
+
+/** Run the current step's worker in its own coding agent, and wait for it. */
+async function work(f: Factory, a: Args) {
+  const step = a.need("step");
+  const message = a.text("message");
+  const check = a.text("check");
+  const timeout = seconds(a, "timeout", 3600);
+  const { job, argv, record } = f.locked(() => {
+    const job = f.job(a.job());
+    checkStep(job, step);
+    const cfg = f.config();
+    const run = checkRun(job, check);
+    const worker = run?.worker ?? current(job).stage.worker;
+    // A check's harness was fixed when the step began.
+    const harness = run
+      ? { type: run.type, model: run.model, reasoning: run.reasoning }
+      : resolveHarness(cfg, f.worker(worker).meta);
+    if (harness.type === SUBAGENT || worker === job.blueprint.worker) {
+      throw new FactoryError(
+        `${worker} runs in this session; \`work\` is for other coding agents`,
+      );
+    }
+    const dir = f.jobDir(job);
+    // One at a time for each check; different checks run side by side.
+    const runs = stepRuns(dir, step).filter((r) => r.check === check);
+    const busy = runs.find(runAlive);
+    if (busy) {
+      throw new FactoryError(
+        `${busy.agent} is still running on ${check ?? step} (pid ${busy.pid})`,
+      );
+    }
+    let brief = join(dir, `${step}.${check ? `${check}.` : ""}brief.md`);
+    if (!existsSync(brief)) brief = writeBrief(f, job, run);
+    // Only pi keeps a session that a message can continue.
+    const last =
+      message && harness.type === "pi"
+        ? runs.findLast((r) => r.type === "pi")
+        : undefined;
+    const record =
+      last ?? newRun(newAgentId(dir, harness.type), harness, check);
+    if (run) run.agent = record.agent;
+    // A call that never finished was not counted, so the total is unknown.
+    if (last && !last.ended) {
+      last.calls++;
+      last.usage.cost = null;
+    }
+    Object.assign(record, {
+      pid: process.pid,
+      child: null,
+      ended: null,
+      verdict: null,
+    });
+    const ask = `Read ${brief} and carry it out.`;
+    const prompt = !message
+      ? ask
+      : record.replied
+        ? message
+        : `${ask}\n\n${message}`;
+    const argv = command(cfg, harness, prompt, job.worktree, {
+      dir: join(dir, "sessions"),
+      id: `${job.id}-${step}-${record.agent}`,
+    });
+    if (!argv) {
+      throw new FactoryError(
+        `no x-factory.harnesses.${harness.type}.command in factory.yaml`,
+      );
+    }
+    if (job.status === "waiting") {
+      job.status = "running";
+      log(job, "resumed", { step });
+    }
+    job.handoff = null;
+    addAgent(job, step, record.agent);
+    saveRun(dir, step, record);
+    f.save(job);
+    return { job, argv, record };
+  });
+
+  const done = await execute(
+    f.jobDir(job),
+    step,
+    record,
+    argv,
+    job.worktree,
+    timeout,
+    () => {
+      const latest = f.job(job.id);
+      if (latest.status === "cancelled") return "the job was cancelled";
+      return latest.step === step ? null : `the job moved on from ${step}`;
+    },
+  );
+  emit({
+    agent: record.agent,
+    check,
+    verdict: record.verdict,
+    message: done.message,
+    log: done.log,
+    error: done.error,
+  });
+  if (done.error) process.exitCode = 1;
+}
+
+/** Only the current step of a live job takes results and workers. */
+function checkStep(job: Job, step: string) {
+  if (job.status !== "running" && job.status !== "waiting") {
+    throw new FactoryError(`${job.id} is ${job.status}, not running`);
+  }
+  if (step !== job.step) {
+    throw new FactoryError(
+      `stale result for ${step}; ${job.id} is at ${job.step}`,
+    );
+  }
+}
+
+function addAgent(job: Job, step: string, agent: string) {
+  job.agents[step] = [...new Set([...(job.agents[step] ?? []), agent])];
+}
+
+function attach(f: Factory, a: Args) {
+  const step = a.need("step");
+  const agent = a.need("agent");
+  if (!isAgentId(agent))
+    throw new FactoryError(`'${agent}' is not an agent id`);
+  change(f, a.job(), (job) => {
+    checkStep(job, step);
+    const run = checkRun(job, a.text("check"));
+    if (run) {
+      ownAgent(f, job, run, agent);
+      run.agent = agent;
+    }
+    addAgent(job, step, agent);
+  });
+}
+
+/** Each check needs a worker of its own, or they aren't independent. */
+function ownAgent(f: Factory, job: Job, run: CheckRun, agent: string) {
+  const step = job.step!;
+  const other =
+    job.checks[step]!.find((r) => r.id !== run.id && r.agent === agent)?.id ??
+    readRun(f.jobDir(job), step, agent)?.check;
+  if (other && other !== run.id) {
+    throw new FactoryError(`${agent} is the worker of ${other}, not ${run.id}`);
+  }
+}
+
+function submitOne(f: Factory, job: Job, run: CheckRun, a: Args) {
+  const agent = a.text("agent") ?? run.agent;
+  if (agent) {
+    if (!isAgentId(agent))
+      throw new FactoryError(`'${agent}' is not an agent id`);
+    ownAgent(f, job, run, agent);
+    const record = readRun(f.jobDir(job), job.step!, agent);
+    if (record && runAlive(record)) {
+      throw new FactoryError(`${agent} is still running; wait for it to end`);
+    }
+    run.agent = agent;
+    run.usage = record?.usage ?? agentUsage(agent);
+    if (!run.usage)
+      warn(`no transcript found for agent ${agent}; cost not recorded`);
+    addAgent(job, job.step!, agent);
+  }
+  submitCheck(f, job, run, a.need("verdict"), a.text("message") ?? null);
+}
+
+/** A stage or check given to another coding agent only passes if that ran. */
+function checkRan(
+  f: Factory,
+  job: Job,
+  verdict: string,
+  type: string,
+  check?: string,
+) {
+  if (type === SUBAGENT || BUILTIN_VERDICTS.includes(verdict)) return;
+  const last = stepRuns(f.jobDir(job), job.step!).findLast(
+    (r) => r.check === check,
+  );
+  if (last?.verdict === verdict) return;
+  const what = check ?? job.step;
+  if (last && runAlive(last))
+    throw new FactoryError(`${last.agent} is still running on ${what}`);
+  throw new FactoryError(
+    last
+      ? `${last.agent} (${type}) did not end ${what} with '${verdict}', but with ${last.verdict ?? "no verdict"}`
+      : `${what} belongs to ${type}, which has not run it; use \`factory work\``,
+  );
 }
 
 function submit(f: Factory, a: Args) {
@@ -317,13 +605,12 @@ function submit(f: Factory, a: Args) {
   const verdict = a.need("verdict");
   const message = a.text("message");
   change(f, a.job(), (job) => {
-    if (job.status !== "running" && job.status !== "waiting") {
-      throw new FactoryError(`${job.id} is ${job.status}, not running`);
-    }
-    if (step !== job.step) {
-      throw new FactoryError(
-        `stale result for ${step}; ${job.id} is at ${job.step}`,
-      );
+    checkStep(job, step);
+    job.handoff = null;
+    const run = checkRun(job, a.text("check"));
+    if (run) {
+      checkRan(f, job, verdict, run.type, run.id);
+      return submitOne(f, job, run, a);
     }
     const at = current(job);
     const allowed = verdicts(at.stage);
@@ -332,9 +619,17 @@ function submit(f: Factory, a: Args) {
         `'${verdict}' is not one of ${allowed.join(", ")}`,
       );
     }
+    if (at.stage.worker !== job.blueprint.worker) {
+      const { meta } = f.worker(at.stage.worker);
+      checkRan(f, job, verdict, resolveHarness(f.config(), meta).type);
+    }
     const agent = a.text("agent");
     if (agent) {
-      const usage = agentUsage(agent);
+      if (isAgentId(agent)) addAgent(job, step, agent);
+      // A run of another coding agent keeps its own count.
+      const usage = isAgentId(agent)
+        ? (readRun(f.jobDir(job), step, agent)?.usage ?? agentUsage(agent))
+        : null;
       if (usage) job.usage[step] = usage;
       else warn(`no transcript found for agent ${agent}; cost not recorded`);
     }
@@ -347,13 +642,18 @@ function submit(f: Factory, a: Args) {
         throw new FactoryError("blocked needs --message saying what is needed");
       block(job, message, at.name, job.feedback);
     } else {
-      submitResult(f, job, verdict, a.text("pr"));
+      submitResult(f, job, verdict);
     }
   });
 }
 
 function retry(f: Factory, a: Args) {
   change(f, a.job(), (job) => {
+    const step = a.text("step");
+    checkShown(job, step);
+    if (step && job.status !== "blocked") {
+      throw new FactoryError(`${job.id} is ${job.status}, not blocked`);
+    }
     if (!["blocked", "running", "waiting"].includes(job.status)) {
       throw new FactoryError(`${job.id} is ${job.status}; nothing to retry`);
     }
@@ -365,7 +665,8 @@ function retry(f: Factory, a: Args) {
     if (message) job.messages.push({ step: job.step, text: message });
     job.rework = {};
     log(job, "retry", { message: message ?? null });
-    enter(job, resumeAt, feedback);
+    enter(f, job, resumeAt, feedback);
+    if (a.on("from-dashboard")) handOff(f, job);
   });
 }
 
@@ -373,7 +674,13 @@ function cancel(f: Factory, a: Args) {
   change(f, a.job(), (job) => {
     if (!OPEN.includes(job.status))
       throw new FactoryError(`${job.id} is already ${job.status}`);
+    // A live `work` sees this and stops its worker. One that died can't.
+    for (const run of job.step ? stepRuns(f.jobDir(job), job.step) : []) {
+      const orphan = runAlive(run) && run.child !== null;
+      if (orphan && !pidAlive(run.pid)) void killGroup(run.child!);
+    }
     job.status = "cancelled";
+    job.handoff = null;
     log(job, "cancelled", { message: a.text("message") ?? null });
   });
 }
@@ -394,17 +701,32 @@ function clean(f: Factory) {
   emit({ removed, kept });
 }
 
+/** The job, if it is being shipped right now. */
+function shipping(f: Factory, key: string) {
+  const job = f.job(key);
+  const open = job.status === "running" || job.status === "waiting";
+  if (!open || ext(current(job).stage).action !== "ship") {
+    throw new FactoryError(`${job.id} is not at the ship stage`);
+  }
+  return job;
+}
+
+function pr(f: Factory, a: Args) {
+  const ref = a.need("pr");
+  const out = f.locked(() => {
+    const job = shipping(f, a.job());
+    recordPr(job, ref);
+    f.save(job);
+    return view(f, job);
+  });
+  emit(out);
+}
+
 /** Block until the PR needs something, is ready, or the timeout passes. */
 async function prWait(f: Factory, a: Args) {
   const key = a.job();
-  const seconds = (name: string, fallback: number) => {
-    const n = Number(a.text(name) ?? fallback);
-    if (!Number.isFinite(n) || n < 0)
-      throw new FactoryError(`--${name} must be a number of seconds`);
-    return n * 1000;
-  };
-  const deadline = Date.now() + seconds("timeout", 0);
-  const interval = Math.max(1000, seconds("interval", 60));
+  const deadline = Date.now() + seconds(a, "timeout", 0);
+  const interval = Math.max(1000, seconds(a, "interval", 60));
   if (a.on("ack")) {
     f.locked(() => {
       const job = f.job(key);
@@ -429,11 +751,16 @@ async function prWait(f: Factory, a: Args) {
 
 function merge(f: Factory, a: Args) {
   const out = f.locked(() => {
-    const job = f.job(a.job());
-    const open = job.status === "running" || job.status === "waiting";
-    if (!open || ext(current(job).stage).action !== "merge" || !job.pr) {
-      throw new FactoryError(`${job.id} is not at a merge stage`);
+    const job = shipping(f, a.job());
+    if (!reaches(job, "merge")) {
+      throw new FactoryError(
+        `${job.id} ships until '${job.ship}', so a person merges it`,
+      );
     }
+    if (!job.pr) {
+      throw new FactoryError("no PR recorded; run `factory pr` first");
+    }
+    if (job.pr.mergeSha) return { merged: true, ...view(f, job) };
     let pr = inspectPr(f, job);
     if (pr.state === "ready") {
       if (!pr.approved) {
@@ -458,25 +785,47 @@ function merge(f: Factory, a: Args) {
       );
       pr = inspectPr(f, job);
     }
-    if (pr.state !== "merged") return { merged: false, ...pr };
+    // Without the merge commit there is nothing to check or revert yet.
+    if (pr.state !== "merged" || !pr.mergeSha) return { merged: false, ...pr };
     job.pr.mergeSha = pr.mergeSha;
-    const path = artifactPath(f, job);
-    writeFileSync(path, `Merged ${pr.url} as ${pr.mergeSha}.\n`);
-    addResult(job, "merged", pr.head, path);
     log(job, "merged", { mergeSha: pr.mergeSha, head: pr.head });
-    fire(job, "merged", null);
     f.save(job);
     return { merged: true, ...view(f, job) };
   });
   emit(out);
 }
 
-function visualize(f: Factory, a: Args) {
-  const path = f.locked(() => writeDashboard(f));
+async function wait(f: Factory, a: Args) {
+  const timeout = seconds(a, "timeout", 12 * 60 * 60);
+  const { job, timedOut } = await waitForDecision(f, a.job(), timeout);
+  // Several sessions may wait on one job. Only the first to get here is given
+  // the handoff, so only one carries the job on.
+  const out = f.locked(() => {
+    const latest = f.job(job.id);
+    const { handoff } = latest;
+    if (handoff && !timedOut) {
+      latest.handoff = null;
+      f.save(latest);
+    }
+    return {
+      ...view(f, latest),
+      handoff: timedOut ? null : handoff,
+      ...(timedOut && { timedOut }),
+    };
+  });
+  emit(out);
+}
+
+async function dashboard(f: Factory, a: Args) {
+  f.config(); // the usual error in a repository without a factory
+  if (a.on("stop")) {
+    emit({ stopped: await stopDashboard(f) });
+    return;
+  }
+  const { url, reused } = await startDashboard(f);
   const opener = process.platform === "darwin" ? "open" : "xdg-open";
-  const opened =
-    !a.on("no-open") && attempt([opener, pathToFileURL(path).href]).ok;
-  emit({ dashboard: path, opened });
+  const opened = !a.on("no-open") && attempt([opener, url]).ok;
+  emit({ url, opened, reused });
 }
 
 const gateDecision = (
@@ -484,11 +833,18 @@ const gateDecision = (
   a: Args,
   choice: string | undefined,
   message?: string,
-) => change(f, a.job(), (job) => decide(f, job, choice, message ?? null));
+) =>
+  change(f, a.job(), (job) => {
+    checkShown(job, a.text("step"), a.text("seen"));
+    decide(f, job, choice, message ?? null);
+    if (a.on("from-dashboard")) handOff(f, job);
+  });
 
 const text = { type: "string" } as const;
 const flag = { type: "boolean" } as const;
 const message = { type: "string", short: "m" } as const;
+// What the dashboard passes along with a decision.
+const shown = { step: text, "from-dashboard": flag } as const;
 
 interface Command {
   run: (f: Factory, a: Args) => void | Promise<void>;
@@ -507,35 +863,50 @@ const COMMANDS: Record<string, Command> = {
       source: text,
       "request-file": text,
       automation: text,
+      ship: text,
     },
   },
   status: { run: status, options: { all: flag }, max: 1 },
   next: { run: next, max: 1 },
+  work: {
+    run: work,
+    options: { step: text, check: text, message, timeout: text },
+    max: 1,
+  },
   submit: {
     run: submit,
-    options: { step: text, verdict: text, message, pr: text, agent: text },
+    options: { step: text, check: text, verdict: text, message, agent: text },
+    max: 1,
+  },
+  attach: {
+    run: attach,
+    options: { step: text, check: text, agent: text },
     max: 1,
   },
   approve: {
     run: (f, a) => gateDecision(f, a, a.pos[1], a.text("message")),
-    options: { message },
+    options: { message, seen: text, ...shown },
     max: 2,
   },
   reject: {
     run: (f, a) => gateDecision(f, a, "reject", a.need("message")),
-    options: { message },
+    options: { message, seen: text, ...shown },
     max: 1,
   },
-  retry: { run: retry, options: { message }, max: 1 },
+  retry: { run: retry, options: { message, ...shown }, max: 1 },
+  wait: { run: wait, options: { timeout: text }, max: 1 },
   cancel: { run: cancel, options: { message }, max: 1 },
   clean: { run: clean },
+  pr: { run: pr, options: { pr: text }, max: 1 },
   "pr-wait": {
     run: prWait,
     options: { timeout: text, interval: text, ack: flag },
     max: 1,
   },
   merge: { run: merge, max: 1 },
-  visualize: { run: visualize, options: { "no-open": flag } },
+  dashboard: { run: dashboard, options: { "no-open": flag, stop: flag } },
+  // The server process itself, started by `dashboard`; not in USAGE.
+  "serve-dashboard": { run: serve },
 };
 
 /** Join `-m "- a list"` into one argument; parseArgs calls a leading dash ambiguous. */
@@ -609,14 +980,6 @@ async function main() {
   if (!command) throw new FactoryError(`unknown command '${name}'\n\n${USAGE}`);
   const args = readArgs(command, argv);
   const f = new Factory(gitRoot());
-  f.onSave = () => {
-    if (!existsSync(dashboardDir(f))) return;
-    try {
-      writeDashboard(f);
-    } catch (e) {
-      warn(`dashboard not updated: ${(e as Error).message}`); // never worth losing job state
-    }
-  };
   await command.run(f, args);
 }
 

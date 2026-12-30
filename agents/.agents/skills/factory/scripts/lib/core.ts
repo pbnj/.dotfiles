@@ -34,6 +34,9 @@ export const OPEN: Status[] = [
   "awaiting_gate",
   "blocked",
 ];
+/** How far a job ships, each level including the ones before it. */
+export const SHIP_LEVELS = ["pr", "green", "merge", "deploy"] as const;
+export type ShipLevel = (typeof SHIP_LEVELS)[number];
 
 // ------------------------------------------------------------ definition types
 
@@ -61,7 +64,15 @@ export interface StageRules {
   commits?: boolean;
   readOnly?: boolean;
   requires?: string[];
-  action?: "open_pr" | "merge";
+  action?: "ship";
+  checks?: Record<string, CheckDef>;
+}
+export interface CheckDef {
+  prompt: { file: string };
+  /** Whose persona and harness it uses; by default the stage's worker. */
+  worker?: string;
+  /** One run per entry, each on its own. */
+  by?: NonNullable<ModelConfig["harness"]>[];
 }
 export interface Stage {
   worker: string;
@@ -81,16 +92,23 @@ export interface Policy {
   branchPrefix?: string;
   maxRework?: number;
   commands?: Record<string, string>;
+  ship?: { until?: ShipLevel };
   merge?: {
     method?: string;
     approval?: string;
     ignoreChecks?: string[];
     allowNoChecks?: boolean;
   };
+  /** Commands for coding agents other than the built-in ones. */
+  harnesses?: Record<string, { command?: string[] }>;
 }
 export interface ModelConfig {
   model?: string | null;
-  harness?: { model?: string | null };
+  harness?: {
+    type?: string | null;
+    model?: string | null;
+    reasoningLevel?: string | null;
+  };
 }
 export interface Config {
   name: string;
@@ -142,6 +160,22 @@ export interface HistoryEntry {
   message?: string | null;
   [key: string]: unknown;
 }
+/** One check of one visit to a stage, fixed when the visit starts. */
+export interface CheckRun {
+  id: string;
+  check: string;
+  worker: string;
+  type: string;
+  model: string | null;
+  reasoning: string | null;
+  agent: string | null;
+  verdict: string | null;
+  /** What a blocked run needs. */
+  note: string | null;
+  artifact: string;
+  sha256: string | null;
+  usage: Usage | null;
+}
 export interface Job {
   id: string;
   title: string;
@@ -159,6 +193,8 @@ export interface Job {
   branchCount: number;
   base: string;
   baseSha: string;
+  /** Fixed when the job starts, so a later config edit doesn't move it. */
+  ship: ShipLevel;
   pr: PullRequest | null;
   pastPrs: PullRequest[];
   gate: {
@@ -174,6 +210,8 @@ export interface Job {
     feedback: Feedback | null;
   } | null;
   note: string | null;
+  /** A decision made on the dashboard that no session has picked up yet. */
+  handoff: { at: string; listening: boolean } | null;
   feedback: Feedback | null;
   visits: Record<string, number>;
   rework: Record<string, number>;
@@ -190,6 +228,9 @@ export interface Job {
   results: Result[];
   history: HistoryEntry[];
   usage: Record<string, Usage>;
+  /** Ids of the subagents working on each step, for the dashboard. */
+  agents: Record<string, string[]>;
+  checks: Record<string, CheckRun[]>;
   /** The workflow as it was when the job started. */
   blueprint: Blueprint;
 }
@@ -299,9 +340,6 @@ export const pickModel = (cfg?: ModelConfig | null) =>
 export class Factory {
   readonly dir: string;
   readonly jobs: string;
-  /** Called after every save, to refresh an existing dashboard. */
-  onSave: () => void = () => {};
-
   constructor(readonly root: string) {
     this.dir = join(root, ".factory");
     this.jobs = join(this.dir, "jobs");
@@ -335,7 +373,7 @@ export class Factory {
     return loadMarkdown<AutomationMeta>(path);
   }
 
-  prompt(stage: Stage) {
+  prompt(stage: { prompt: Stage["prompt"] }) {
     return typeof stage.prompt === "string"
       ? stage.prompt
       : readFileSync(join(this.dir, stage.prompt.file), "utf8").trim();
@@ -369,6 +407,8 @@ export class Factory {
       .map((p) => {
         const job = JSON.parse(readFileSync(join(this.jobs, p), "utf8")) as Job;
         job.usage ??= {}; // jobs made by the Python version may not have it
+        job.agents ??= {};
+        job.handoff ??= null;
         return job;
       })
       .sort(
@@ -399,6 +439,5 @@ export class Factory {
       join(this.jobDir(job), "job.json"),
       `${JSON.stringify(job, null, 2)}\n`,
     );
-    this.onSave();
   }
 }

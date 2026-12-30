@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Factory</title>
+<link rel="icon" href="data:,">
 <style>
 :root {
   color-scheme: light;
@@ -22,7 +23,8 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; }
+#insights { max-width: 1200px; margin: 0 auto; padding: 8px 20px 64px; }
+[hidden] { display: none !important; }
 h1 { font-size: 22px; margin: 0; }
 h2 { font-size: 16px; margin: 32px 0 10px; }
 h3 { font-size: 14px; margin: 0 0 2px; }
@@ -54,8 +56,6 @@ tr:last-child > td { border-bottom: 0; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--idle); }
 .dot.running { background: var(--s1); } .dot.waiting { background: var(--s3); } .dot.done { background: var(--good); }
 .dot.awaiting_gate { background: var(--warn); } .dot.blocked { background: var(--bad); }
-.need { border-left: 4px solid var(--warn); } .need.blocked { border-left-color: var(--bad); }
-.need + .need { margin-top: 10px; }
 .dag { position: relative; margin: 0 auto; }
 .dag svg { position: absolute; inset: 0; overflow: visible; }
 .edge { fill: none; stroke: var(--axis); stroke-width: 1.5; }
@@ -87,10 +87,119 @@ tr:last-child > td { border-bottom: 0; }
 .open-row { background: none; border: 0; padding: 0; text-align: left; font-weight: 600; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
 #tip { position: fixed; pointer-events: none; z-index: 9; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; font-size: 12px; max-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 #tip b { display: block; font-size: 14px; }
+
+header { padding: 14px 20px 0; border-bottom: 1px solid var(--line); }
+header h1 { overflow-wrap: anywhere; }
+nav { display: flex; gap: 4px; margin-top: 8px; }
+nav a { padding: 6px 12px; text-decoration: none; color: var(--ink-2); border-bottom: 3px solid transparent; }
+nav a[aria-current] { color: var(--ink); border-bottom-color: var(--s1); font-weight: 600; }
+#conn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--good); }
+#conn.off::before { background: var(--bad); }
+#needs { border: 2px solid var(--warn); background: color-mix(in srgb, var(--warn) 22%, var(--surface)); font-weight: 600; border-radius: 999px; }
+.banner { margin: 10px 20px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 8px; }
+.hint { padding: 12px 20px 0; }
+
+/* Lanes never scroll or create stacking contexts, so a moving card passes over them. */
+#board { display: flex; gap: 10px; align-items: stretch; overflow-x: auto; overflow-y: hidden; padding: 14px 20px; min-height: calc(100vh - 130px); overflow-anchor: none; }
+.col { flex: 1 0 232px; min-width: 0; background: var(--wash); border-radius: 10px; padding: 8px; }
+.col h2 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.col > header { padding: 2px 4px 8px; border: 0; }
+.col.empty h2, .col.empty .n { color: var(--ink-2); font-weight: 500; }
+.col.empty { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.cards { display: flex; flex-direction: column; gap: 8px; }
+.col > button { margin-top: 8px; width: 100%; }
+.kc { position: relative; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; padding: 10px; cursor: pointer; min-width: 0; }
+.kc:hover { border-color: var(--ink-2); }
+.kc:has(.open:focus-visible) { outline: 3px solid var(--s1); outline-offset: 2px; }
+.kc.moving { z-index: 5; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.kc.cancelled { opacity: .55; }
+.kc.awaiting_gate, .need.awaiting_gate { --alert: var(--warn); }
+.kc.blocked, .need.blocked { --alert: var(--bad); }
+.kc.awaiting_gate, .kc.blocked, .need { border: 4px solid var(--alert); background: color-mix(in srgb, var(--alert) 20%, var(--surface)); }
+.kc.pulse { animation: pulse .9s ease-out 3; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 var(--alert); } to { box-shadow: 0 0 0 12px transparent; } }
+.ask { margin-top: 8px; }
+.ask:empty, .icons:empty { display: none; }
+.label { display: flex; gap: 6px; align-items: flex-start; font-weight: 700; line-height: 1.3; }
+.label svg { flex: none; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--alert); color: #191919; }
+.blocked .label svg { color: #fff; }
+.clamp, .kc .open { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.ask .clamp { margin-top: 4px; font-size: 13px; }
+.kc .open { background: none; border: 0; padding: 0; width: 100%; text-align: left; font-weight: 600; line-height: 1.35; }
+.kc .open:focus-visible { outline: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; overflow-wrap: anywhere; }
+.redo { color: var(--ink); font-weight: 600; }
+.ship { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; }
+.ship .now { color: var(--ink); font-weight: 600; }
+.icons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.badge { --c: var(--ink-2); position: relative; display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #fff; }
+.badge svg { width: 14px; height: 14px; }
+.badge.nested { width: 19px; height: 19px; }
+.badge.nested svg { width: 11px; height: 11px; }
+.badge.running { --c: var(--s1); background: var(--surface); color: var(--c); }
+.badge.running::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2.5px solid var(--c); border-top-color: transparent; animation: spin 1.1s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.badge.waiting { --c: var(--s3); }
+.badge.needs_you { --c: var(--warn); color: #191919; }
+.badge.blocked { --c: var(--bad); }
+.badge.stopped { --c: #6b6b6b; border-radius: 6px; }
+.badge.done { --c: var(--good); }
+.badge.problems { --c: var(--s2); border-radius: 6px; color: #191919; }
+
+#panel { margin: 0 0 0 auto; width: min(760px, calc(100vw - 32px)); max-width: none; height: 100%; max-height: none; border: 0; border-left: 1px solid var(--axis); padding: 16px 20px 48px; background: var(--page); color: var(--ink); overflow: auto; overscroll-behavior: contain; }
+#panel::backdrop { background: rgba(0,0,0,.45); }
+#panel h2 { margin: 0; overflow-wrap: anywhere; }
+#panel h3 { margin-top: 16px; }
+#panel .need { border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+#panel .need h3 { margin-top: 10px; }
+#panel .need pre.read { max-height: none; overflow: visible; background: var(--surface); font-size: 13.5px; line-height: 1.6; padding: 14px 16px; }
+#panel[open] { display: flex; flex-direction: column; padding-bottom: 0; }
+#panel > * { flex: none; }
+#p-detail { margin-bottom: 24px; }
+#p-bar { position: sticky; bottom: 0; z-index: 2; margin: auto -20px 0; padding: 12px 20px 14px; background: var(--surface); border-top: 1px solid var(--axis); box-shadow: 0 -4px 14px rgba(0,0,0,.12); }
+#p-bar textarea { display: block; width: 100%; margin: 4px 0 8px; padding: 8px 10px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--axis); border-radius: 6px; resize: vertical; max-height: 30vh; }
+#p-bar .warn { font-weight: 600; margin-bottom: 8px; padding-left: 10px; border-left: 4px solid var(--warn); }
+#p-bar .error { font-weight: 600; margin-top: 8px; padding-left: 10px; border-left: 4px solid var(--bad); }
+button.primary { background: #1b6cc7; border-color: #1b6cc7; color: #fff; font-weight: 600; }
+button.primary:hover { background: #155aa8; }
+button:disabled { opacity: .5; cursor: progress; }
+.handoff { padding: 6px 8px; border: 1px dashed var(--axis); border-radius: 6px; overflow-wrap: anywhere; }
+#panel button code { white-space: pre-wrap; overflow-wrap: anywhere; }
+#panel .lane { min-width: 90px; }
+#panel th, #panel td { padding-right: 8px; }
+#panel summary, #panel td > a { white-space: nowrap; }
+#panel td pre { min-width: 420px; }
+.people { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.people li { display: flex; gap: 10px; align-items: flex-start; overflow-wrap: anywhere; }
+.people li.nested { margin-left: 28px; }
+.people li > div { min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .kc.pulse, .badge.running::before { animation: none; } }
 </style>
 </head>
 <body>
-<main id="app"><p class="muted">Loading…</p></main>
+<header>
+  <div class="row between">
+    <div><h1 id="title">Factory</h1><p class="muted small" id="root"></p></div>
+    <div class="row">
+      <button id="needs" hidden></button>
+      <span class="small muted" id="conn" role="status">Connecting</span>
+    </div>
+  </div>
+  <nav aria-label="View"><a href="#board">Board</a><a href="#insights">Insights</a></nav>
+</header>
+<p class="banner small" id="lost" hidden>Connection lost, so this may be out of date. <code>/factory dashboard</code> restarts it.</p>
+<p class="banner small" id="problem" role="alert" hidden></p>
+<p class="muted hint" id="loading">Loading…</p>
+<p class="hint" id="nojobs" hidden>No jobs yet. Start one with <code>/factory &lt;what you want&gt;</code></p>
+<main id="board" hidden></main>
+<main id="insights" hidden></main>
+<dialog id="panel" aria-labelledby="panel-title">
+  <div id="p-head"></div>
+  <div id="p-need"></div>
+  <div id="p-workers"></div>
+  <div id="p-detail"></div>
+  <div id="p-bar" hidden></div>
+</dialog>
 <div id="tip" hidden></div>
 <script>
 "use strict";
@@ -147,7 +256,9 @@ const cost = (steps) => {
 
 const tip = (value, label) => {
   const show = (e) => {
+    // A modal dialog sits above the page, so the tooltip has to be inside it.
     const t = $("tip");
+    (e.target.closest("dialog") || document.body).append(t);
     t.replaceChildren(h("b", {}, value), label);
     t.hidden = false;
     const r = e.target.getBoundingClientRect();
@@ -178,27 +289,30 @@ const copy = (cmd) => h("button", { title: `Copy: ${cmd}`, onclick: async (e) =>
 } }, h("code", {}, cmd));
 const link = (url) => /^https:\/\//.test(url) ? h("a", { href: url, target: "_blank", rel: "noreferrer" }, `#${url.split("/").pop()}`) : url;
 
-let data = null, raw = "";
-const ui = { range: "all", show: "all", open: new Set() };
+let data = null, live = {}, version = null;
+const ui = { view: "board", range: "all", show: "all", open: new Set(), allDone: false, panel: null };
+const needsHuman = (j) => j.status === "awaiting_gate" || j.status === "blocked";
 
-function needsYou(jobs) {
-  const list = jobs.filter((j) => ["awaiting_gate", "blocked"].includes(j.status));
-  if (!list.length) return null;
-  return [h("h2", {}, `Needs you (${list.length})`), list.map((j) => {
-    const last = j.steps[j.steps.length - 1];
-    const g = j.gate;
-    const cmds = g
-      ? g.choices.map((c) => c === "reject" ? `/factory reject ${j.id} <what to change>`
-          : `/factory approve ${j.id}${g.choices.length > 2 ? ` ${c}` : ""}`)
-      : [`/factory retry ${j.id} <your answer>`];
-    return h("div", { cls: `card need ${j.status}` },
-      h("div", { cls: "row between" }, h("h3", {}, `${j.id}: ${j.title}`),
-        h("span", { cls: "muted small" }, `${g ? g.name.replaceAll("_", " ") : "blocked"} · waiting ${time(secs(last.segments[last.segments.length - 1].start))}`)),
-      h("p", {}, g ? g.prompt : j.blocked),
-      last.text && h("details", { "data-key": `need-${j.id}` }, h("summary", {}, `Read ${last.step}`), h("pre", {}, last.text)),
-      h("div", { cls: "row", style: { marginTop: "10px" } }, cmds.map(copy)));
-  })];
+const commands = (j) => j.gate
+  ? j.gate.choices.map((c) => c === "reject" ? `/factory reject ${j.id} <what to change>`
+      : `/factory approve ${j.id}${j.gate.choices.length > 2 ? ` ${c}` : ""}`)
+  : [`/factory retry ${j.id} <your answer>`];
+const askLabel = (j) => j.status === "blocked" ? "Blocked" : `Needs your approval${j.gate ? `: ${words(j.gate.name)}` : ""}`;
+const askText = (j) => (j.status === "blocked" ? j.blocked : j.gate?.prompt) || "";
+// The output a decision is about. A gate's sha256 is of this step's file.
+function toRead(j) {
+  // Checks that blocked a job have no combined result: show what the blocked one said.
+  const at = j.steps.findLast((s) => s.step === j.step);
+  if (j.status === "blocked" && at?.checks && !at.verdict) {
+    const c = at.checks.find((x) => x.verdict === "blocked" && x.text);
+    return c && { step: at.step, check: c.id, artifact: true, text: c.text };
+  }
+  return j.steps.findLast((s) => j.gate?.artifact && s.artifact === j.gate.artifact) || j.steps.findLast((s) => s.text);
 }
+// A decision made here waits until a session picks the job up.
+const handoffText = (j) => !j.handoff ? "" : j.handoff.listening && secs(j.handoff.at) < 60
+  ? "Decision sent, session is picking it up"
+  : `No session is running this. Run /factory resume ${j.id}`;
 
 function tiles(jobs) {
   const steps = jobs.flatMap((j) => j.steps), done = jobs.filter((j) => j.status === "done");
@@ -338,11 +452,23 @@ function openJob(id) {
   document.getElementById(`job-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+const artifact = (j, s, text, check) => h("a", { href: `/artifact/${[j.id, s.step, check].filter(Boolean).map(encodeURIComponent).join("/")}`, target: "_blank", rel: "noreferrer" }, text);
+
+// One row under the step for each of its checks.
+const CHECK = { pass: "✓ pass", changes_requested: "↩ changes requested", blocked: "✕ blocked" };
+const checkRow = (j, s, c) => h("tr", {},
+  h("td", { cls: "small", style: { paddingLeft: "14px" } }, c.id),
+  td(h("div", { cls: "muted small" }, c.usage?.model || c.model || "same as session")),
+  h("td", { colspan: 3 }, CHECK[c.verdict] || "no verdict yet", c.note && h("div", { cls: "muted small" }, c.note)),
+  num(c.usage ? count(tokens(c.usage)) : NONE), num(usd(c.usage?.cost)),
+  td(c.artifact && (c.text ? h("details", { "data-key": `${j.id}-${s.step}-${c.id}` }, h("summary", {}, "Result"), artifact(j, s, "Open in a new tab", c.id), h("pre", {}, c.text))
+    : artifact(j, s, "Result", c.id))));
+
 function jobDetail(j) {
   const start = Date.parse(j.created), end = j.ended ? Date.parse(j.ended) : Date.now(), span = Math.max(1, end - start);
-  const rows = j.steps.map((s) => h("tr", {},
+  const rows = j.steps.flatMap((s) => [h("tr", {},
     td(s.step, s.redo && h("div", { cls: "muted small" }, "redo")),
-    td(s.worker, s.usage && h("div", { cls: "muted small" }, s.usage.model)),
+    td(s.worker, s.usage?.model && h("div", { cls: "muted small" }, s.usage.model)),
     td(s.verdict ? `${s.passed ? "✓" : "↩"} ${s.verdict.replaceAll("_", " ")}` : NONE),
     h("td", { style: { width: "40%" } }, h("div", { cls: "lane" }, s.segments.map((g) => {
       const a = Date.parse(g.start), b = g.end ? Date.parse(g.end) : Date.now();
@@ -350,8 +476,8 @@ function jobDetail(j) {
     }))),
     num(time(sum(s.segments.map((g) => secs(g.start, g.end))))),
     num(s.usage ? count(tokens(s.usage)) : NONE), num(usd(s.usage?.cost)),
-    td(s.artifact && (s.text ? h("details", { "data-key": `${j.id}-${s.step}` }, h("summary", {}, "Result"), h("pre", {}, s.text))
-      : h("a", { href: `file://${encodeURI(s.artifact)}` }, "Result")))));
+    td(s.artifact && (s.text ? h("details", { "data-key": `${j.id}-${s.step}` }, h("summary", {}, "Result"), artifact(j, s, "Open in a new tab"), h("pre", {}, s.text))
+      : artifact(j, s, "Result")))), (s.checks || []).map((c) => checkRow(j, s, c))]);
   return h("div", { cls: "detail" },
     h("p", { cls: "muted small" }, `Branch ${j.branch} · from ${j.source} · started ${when(j.created)}${j.note ? ` · ${j.note}` : ""}`),
     legend(),
@@ -364,7 +490,7 @@ function jobsTable(jobs) {
   const rows = [...jobs].reverse().flatMap((j) => {
     const open = ui.open.has(j.id);
     const row = h("tr", { id: `job-${j.id}` },
-      td(h("button", { cls: "open-row", "aria-expanded": String(open), onclick: () => { open ? ui.open.delete(j.id) : ui.open.add(j.id); render(); } }, j.id), h("div", {}, j.title)),
+      td(h("button", { cls: "open-row", "aria-expanded": String(open), onclick: () => { open ? ui.open.delete(j.id) : ui.open.add(j.id); render(); } }, j.id), h("div", { style: { overflowWrap: "anywhere" } }, j.title)),
       td(status(j.status)), td(j.stage ? j.stage.replaceAll("_", " ") : NONE),
       num(String(j.steps.filter((s) => s.redo).length)), num(time(secs(j.created, j.ended))), num(usd(cost(j.steps))),
       td(j.prs.map((u, i) => [i > 0 && ", ", link(u)])));
@@ -400,12 +526,17 @@ function charts(stats) {
 }
 
 function workersTable(jobs) {
-  const steps = jobs.flatMap((j) => j.steps.map((s) => ({ ...s, active: isOpen(j) && j.status === "running" && j.step === s.step })));
+  // Each check is its own worker's work, under its own model.
+  const steps = jobs.flatMap((j) => j.steps.flatMap((s) => {
+    const active = isOpen(j) && j.status === "running" && j.step === s.step;
+    if (!s.checks) return [{ ...s, active, model: s.usage?.model }];
+    return s.checks.map((c) => ({ ...s, worker: c.worker, usage: c.usage, model: c.usage?.model || c.model, active: active && !c.verdict }));
+  }));
   const rows = data.workers.flatMap((w) => {
-    const mine = steps.filter((s) => s.worker === w.name), models = [...new Set(mine.map((s) => s.usage?.model || null))];
+    const mine = steps.filter((s) => s.worker === w.name), models = [...new Set(mine.map((s) => s.model || null))];
     if (models.length > 1 && models.includes(null)) models.splice(models.indexOf(null), 1);
     return (models.length ? models : [null]).map((m, i) => {
-      const set = mine.filter((s) => (s.usage?.model || null) === m || (i === 0 && !s.usage?.model));
+      const set = mine.filter((s) => (s.model || null) === m || (i === 0 && !s.model));
       const used = set.filter((s) => s.usage);
       const c = cost(set);
       return h("tr", {}, td(i === 0 && [h("strong", {}, w.name), h("div", { cls: "muted small" }, w.description)]),
@@ -418,24 +549,19 @@ function workersTable(jobs) {
   return table(["Worker", "Model", "Stages", "#Active", "#Steps", "#Redo rate", "#Median run", "#Tokens / step", "#Cost / step", "#Total cost"], rows, "No workers defined.");
 }
 
-function render() {
-  if (!data) return;
-  const keep = new Set([...document.querySelectorAll("details[open][data-key]")].map((d) => d.dataset.key));
-  const focus = document.activeElement?.id, y = scrollY;
+function renderInsights() {
   const since = ui.range === "all" ? 0 : Date.now() - Number(ui.range) * 864e5;
   const jobs = data.jobs.filter((j) => Date.parse(j.created) >= since && (ui.show === "all" || (ui.show === "open") === isOpen(j)));
   const stats = stageStats(jobs);
   const decisions = jobs.flatMap((j) => j.approvals.map((a) => ({ ...a, job: j.id }))).sort((a, b) => b.at.localeCompare(a.at));
   const select = (id, label, opts) => h("label", { cls: "row" }, h("span", { cls: "muted" }, label),
     h("select", { id, onchange: (e) => { ui[id] = e.target.value; render(); } }, opts.map(([v, t]) => h("option", { value: v, selected: ui[id] === v }, t))));
-  document.title = `${data.name} factory`;
-  $("app").replaceChildren(...[
-    h("div", { cls: "row between" }, h("div", {}, h("h1", {}, `${data.name} factory`), h("p", { cls: "muted" }, data.root)),
-      h("span", { cls: "muted small" }, `Last change ${when(data.generated)}. This page updates itself.`)),
-    needsYou(data.jobs),
-    h("div", { cls: "row", style: { margin: "24px 0 12px" } },
-      select("range", "Started in", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"]]),
-      select("show", "Jobs", [["all", "All"], ["open", "Open"], ["closed", "Finished"]])),
+  keeping($("insights"), () => $("insights").replaceChildren(...[
+    h("div", { cls: "row between", style: { margin: "12px 0" } },
+      h("div", { cls: "row" },
+        select("range", "Started in", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"]]),
+        select("show", "Jobs", [["all", "All"], ["open", "Open"], ["closed", "Finished"]])),
+      h("span", { cls: "muted small" }, `Last change ${when(data.generated)}`)),
     tiles(jobs),
     h("h2", {}, "Workflow"), flow(jobs),
     h("h2", {}, "Jobs"), h("div", { cls: "card" }, jobsTable(jobs)),
@@ -451,31 +577,480 @@ function render() {
         num(String(jobs.filter((j) => j.source === `automation:${a.name}`).length)), td(copy(`/factory run ${a.name}`)))), ""))],
     h("p", { cls: "muted small", style: { marginTop: "32px" } },
       `Costs cover worker subagents only, not the ${data.foreman}'s own session. They are estimates at API list prices from ${data.prices.asOf}; on a subscription plan you are not billed this way. Time counts the clock, including while no session was open.`),
-  ].flat(3).filter(Boolean));
-  document.querySelectorAll("details[data-key]").forEach((d) => { d.open = keep.has(d.dataset.key); });
-  if (focus) document.getElementById(focus)?.focus();
-  scrollTo(0, y);
+  ].flat(3).filter(Boolean)));
 }
 
-// file:// pages can't fetch(), but they can load a script, so data.js calls this.
-window.receiveFactory = (d) => {
-  const next = JSON.stringify(d);
-  if (next === raw) return;
-  raw = next;
-  data = d;
-  render();
-};
-function load() {
-  const s = document.createElement("script");
-  s.src = `data.js?t=${Date.now()}`;
-  s.onload = s.onerror = () => s.remove();
-  document.head.append(s);
+// Rebuild part of the page without losing open <details>, focus or inner scroll.
+function keeping(root, rebuild) {
+  const all = (q) => [...root.querySelectorAll(q)];
+  const key = (el) => [el.tagName, el.id, el.dataset.key, el.parentElement.dataset.key, el.textContent].join("|");
+  const focusable = () => all("a, button, select, summary, [tabindex]");
+  const at = document.activeElement, focused = root.contains(at) && focusable().includes(at) && key(at);
+  const nth = focused && focusable().filter((el) => key(el) === focused).indexOf(at);
+  const open = new Set(all("details[open][data-key]").map((d) => d.dataset.key));
+  const scrolls = all("pre, .scroll").map((el) => [el.scrollLeft, el.scrollTop]);
+  const y = scrollY, top = root.scrollTop;
+  $("tip").hidden = true;
+  rebuild();
+  all("details[data-key]").forEach((d) => { d.open = open.has(d.dataset.key); });
+  all("pre, .scroll").forEach((el, i) => { if (scrolls[i]) [el.scrollLeft, el.scrollTop] = scrolls[i]; });
+  if (focused) focusable().filter((el) => key(el) === focused)[nth]?.focus({ preventScroll: true });
+  root.scrollTop = top;
+  scrollTo(scrollX, y);
 }
-load();
-setInterval(load, 5000);
+
+// Put exactly these elements in parent, touching only the ones out of place.
+function place(parent, els) {
+  els.forEach((el, i) => { if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null); });
+  while (parent.children.length > els.length) parent.lastElementChild.remove();
+}
+
+const WORKER = { running: "Running", waiting: "Waiting", needs_you: "Needs you", blocked: "Blocked", stopped: "Stopped", done: "Done" };
+const GLYPHS = {
+  running: "M5 3.5v9l7.5-4.5z",
+  waiting: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM8 4.8V8l2.4 1.6",
+  needs_you: "M8 2a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM2.5 14.5c0-3.3 2.4-5 5.5-5s5.500 1.700 5.500 5z",
+  blocked: "M8 2.5v7M8 13v.5",
+  stopped: "M4 4h8v8H4z",
+  done: "M3 8.5l3.5 3.5L13 4.5",
+  problems: "M3.5 2h9.5l-2.5 3.5L13 9H5.5v5h-2z",
+};
+const glyph = (state) => {
+  const solid = ["running", "needs_you", "stopped", "problems"].includes(state);
+  return svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", {
+    d: GLYPHS[state] || GLYPHS.blocked, fill: solid ? "currentColor" : "none", stroke: solid ? "none" : "currentColor",
+    "stroke-width": state === "blocked" ? 3 : 2, "stroke-linecap": "round", "stroke-linejoin": "round",
+  }));
+};
+// A finished check that found problems is not a success, so it never reads as one.
+const look = (w) => (w.problems ? "problems" : w.state);
+const said = (w) => (w.problems ? "Found problems" : WORKER[w.state] || w.state);
+const note = (w) => (w.note === said(w) ? null : w.note);
+const about = (w) => [w.description, said(w), note(w)].filter(Boolean).join(" · ");
+
+// A tooltip whose text is read when shown, for elements that outlive updates.
+function liveTip(el, read) {
+  for (const ev of ["pointermove", "focus", "pointerleave", "blur"]) el.addEventListener(ev, (e) => tip(...read())[`on${ev}`](e));
+  return el;
+}
+
+// Badges are kept between updates so their ring animation doesn't restart.
+function badge(w, old) {
+  const b = old || liveTip(h("span", { tabindex: 0, role: "img" }), () => [b.worker.name, about(b.worker)]);
+  b.worker = w;
+  const cls = `badge ${look(w)}${w.nested ? " nested" : ""}`;
+  if (b.className !== cls) {
+    b.className = cls;
+    b.replaceChildren(glyph(look(w)));
+  }
+  b.setAttribute("aria-label", `${w.name}: ${about(w)}`);
+  return b;
+}
+
+const SHIP_STEPS = [["pr", "PR"], ["green", "checks and review"], ["merge", "merge"], ["deploy", "deploy"]];
+// Only the steps up to the job's level; past the last one, all are ticked.
+function shipLine({ until, phase }) {
+  const at = (level) => SHIP_STEPS.findIndex(([k]) => k === level);
+  return SHIP_STEPS.slice(0, at(until) + 1).map(([, name], i) => {
+    const [mark, said] = i < at(phase) ? ["✓", "done"] : i === at(phase) ? ["●", "now"] : ["○", "to do"];
+    return h("span", { cls: `nowrap ${said === "now" ? "now" : ""}`, title: `${name}: ${said}` }, `${mark} ${name}`);
+  });
+}
+
+const cards = new Map(), cols = new Map();
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let drawn = false;
+
+function iconRow(c, list) {
+  // When some must be hidden, hide finished workers first, never a problem.
+  const order = ["needs_you", "blocked", "stopped", "problems", "running", "waiting", "done"];
+  const ranked = list.length > 6 ? [...list].sort((a, b) => order.indexOf(look(a)) - order.indexOf(look(b))) : list;
+  const shown = ranked.slice(0, 6), rest = ranked.slice(6);
+  c.badges = new Map(shown.map((w) => [w.id, badge(w, c.badges.get(w.id))]));
+  const els = [...c.badges.values()];
+  if (rest.length) els.push(h("span", { cls: "small muted", ...tip(`+${rest.length}`, rest.map((w) => `${w.name}: ${said(w)}`).join(", ")) }, `+${rest.length}`));
+  place(c.icons, els);
+}
+
+function card(j) {
+  let c = cards.get(j.id);
+  if (!c) {
+    const ask = h("div", { cls: "ask" }), open = h("button", { cls: "open", "aria-haspopup": "dialog" });
+    const ship = h("div", { cls: "ship small muted", hidden: true });
+    const meta = h("div", { cls: "meta small muted" }), icons = h("div", { cls: "icons" });
+    const el = h("article", { onclick: (e) => { if (!e.target.closest("a")) showPanel(j.id); }, onanimationend: (e) => { if (e.animationName === "pulse") el.classList.remove("pulse"); } }, open, ask, ship, meta, icons);
+    cards.set(j.id, (c = { id: j.id, el, ask, open, ship, meta, icons, badges: new Map() }));
+  }
+  const visits = j.steps.filter((s) => s.stage === j.stage);
+  const since = isOpen(j) ? visits.at(-1)?.segments[0]?.start ?? j.updated : j.ended ?? j.updated;
+  const sig = JSON.stringify([j.title, j.status, since, visits.length, j.prs, askLabel(j), askText(j), handoffText(j), j.ship, visits.at(-1)?.redo]);
+  if (c.sig !== sig) {
+    const entered = needsHuman(j) && c.status && c.status !== j.status;
+    c.sig = sig;
+    c.status = j.status;
+    c.el.className = `kc ${j.status}${entered ? " pulse" : ""}`;
+    c.open.textContent = j.title;
+    c.ask.replaceChildren(...(needsHuman(j) ? [
+      h("div", { cls: "label" }, glyph(j.status === "blocked" ? "blocked" : "needs_you"), h("span", {}, askLabel(j))),
+      h("p", { cls: "clamp" }, askText(j)),
+    ] : j.handoff ? [h("p", { cls: "handoff small" }, handoffText(j))] : []));
+    c.ship.hidden = !j.ship;
+    c.ship.replaceChildren(...(j.ship ? shipLine(j.ship) : []));
+    const ago = h("span", { "data-since": since }, time(secs(since)));
+    c.meta.replaceChildren(...[
+      h("code", {}, j.id),
+      isOpen(j) ? h("span", {}, ago, " in stage") : h("span", {}, j.status === "done" ? "✓ Done " : "✕ Cancelled ", ago, " ago"),
+      isOpen(j) && visits.at(-1)?.redo && h("span", { cls: "redo" }, `↻ redo, visit ${visits.length}`),
+      j.prs.length > 0 && h("span", {}, "PR ", link(j.prs.at(-1))),
+    ].filter(Boolean));
+  }
+  iconRow(c, live[j.id] || []);
+  return c;
+}
+
+function column(key) {
+  let col = cols.get(key);
+  if (!col) {
+    const name = h("h2"), n = h("span", { cls: "n muted small" }), worker = h("div", { cls: "muted small" }), list = h("div", { cls: "cards" });
+    const more = h("button", { hidden: true, onclick: () => { ui.allDone = !ui.allDone; renderBoard(); } });
+    const el = h("section", {}, h("header", {}, h("div", { cls: "row between" }, name, n), worker), list, more);
+    cols.set(key, (col = { el, name, n, worker, list, more }));
+  }
+  return col;
+}
+
+function renderBoard() {
+  const board = $("board"), open = data.jobs.filter(isOpen);
+  // Measure first: rects include any animation in flight, so a new update
+  // picks each card up from where it is on screen.
+  const first = new Map([...cards].filter(([, c]) => c.el.isConnected).map(([id, c]) => [id, c.el.getBoundingClientRect()]));
+  const height = board.offsetHeight, focused = document.activeElement;
+  const known = data.stages.map((s) => s.name);
+  const extra = [...new Set(open.map((j) => j.stage).filter((s) => !known.includes(s)))];
+  const order = (a, b) => needsHuman(b) - needsHuman(a) || a.created.localeCompare(b.created);
+  const done = data.jobs.filter((j) => !isOpen(j)).sort((a, b) => (b.ended ?? b.updated).localeCompare(a.ended ?? a.updated));
+  const lanes = [...known, ...extra].map((s) => ({
+    key: `stage:${s}`, name: words(String(s ?? "unknown")),
+    worker: data.stages.find((x) => x.name === s)?.worker ?? "not in the config",
+    jobs: open.filter((j) => j.stage === s).sort(order),
+  }));
+  lanes.push({ key: "done", name: "Done", worker: "finished and cancelled", jobs: done });
+  const moved = new Set();
+  place(board, lanes.map((lane) => {
+    const col = column(lane.key), shown = lane.key === "done" && !ui.allDone ? lane.jobs.slice(0, 10) : lane.jobs;
+    col.el.className = `col${lane.jobs.length ? "" : " empty"}`;
+    col.el.setAttribute("aria-label", `${lane.name}, ${lane.jobs.length} jobs`);
+    col.name.textContent = lane.name;
+    col.n.textContent = lane.jobs.length;
+    col.worker.textContent = lane.worker;
+    col.more.hidden = lane.key !== "done" || lane.jobs.length <= 10;
+    col.more.textContent = ui.allDone ? "Show fewer" : `Show all ${lane.jobs.length}`;
+    place(col.list, shown.map((j) => {
+      const c = card(j);
+      if (c.lane && c.lane !== lane.key) moved.add(j.id);
+      c.lane = lane.key;
+      return c.el;
+    }));
+    return col.el;
+  }));
+  const ids = new Set(data.jobs.map((j) => j.id));
+  for (const id of cards.keys()) if (!ids.has(id)) cards.delete(id);
+  if (focused !== document.activeElement && board.contains(focused)) focused.focus({ preventScroll: true });
+  animate(first, moved, height);
+  drawn = true;
+}
+
+// FLIP: every card slides from where it was to where it is now.
+function animate(first, moved, height) {
+  const board = $("board");
+  for (const [id, c] of cards) {
+    const flying = c.anim?.playState === "running" && c.el.classList.contains("moving");
+    c.anim?.cancel();
+    c.el.classList.remove("moving");
+    if (!drawn || still.matches || !c.el.isConnected) continue;
+    const a = first.get(id);
+    if (!a) {
+      c.anim = c.el.animate({ opacity: 0, offset: 0 }, 450);
+      continue;
+    }
+    const b = c.el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (!a.width || (!dx && !dy)) continue;
+    if (moved.has(id) || flying) {
+      c.el.classList.add("moving");
+      board.style.minHeight = `${height}px`; // keep the start of the slide in view
+    }
+    c.anim = c.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 450, easing: "ease-in-out" });
+    c.anim.onfinish = () => {
+      c.el.classList.remove("moving");
+      if (!board.querySelector(".moving")) board.style.minHeight = "";
+    };
+  }
+  if (!board.querySelector(".moving")) board.style.minHeight = "";
+}
+
+function renderPanel() {
+  const j = data.jobs.find((x) => x.id === ui.panel);
+  if (!j) return $("panel").close();
+  keeping($("panel"), () => {
+    $("p-head").replaceChildren(
+      h("div", { cls: "row between", style: { flexWrap: "nowrap", alignItems: "flex-start" } },
+        h("h2", { id: "panel-title" }, j.title), h("button", { onclick: () => $("panel").close() }, "Close")),
+      h("p", { cls: "row small muted" }, h("code", {}, j.id), status(j.status), j.stage && h("span", {}, words(j.stage)), j.prs.map((u) => h("span", {}, "PR ", link(u)))));
+    renderNeed(j);
+    $("p-detail").replaceChildren(h("h3", {}, "Steps"), jobDetail(j));
+  });
+  renderPeople();
+  renderBar();
+}
+
+// Only rebuilt when it changes, so a selection made while reading stays.
+function renderNeed(j) {
+  const box = $("p-need"), last = needsHuman(j) ? toRead(j) : null;
+  const sig = needsHuman(j) ? JSON.stringify([j.id, j.step, j.status, j.gate, j.blocked, last?.text]) : "";
+  if (box.sig === sig) return;
+  box.sig = sig;
+  box.replaceChildren(...(needsHuman(j) ? [h("section", { cls: `need ${j.status}` },
+    h("div", { cls: "label" }, glyph(j.status === "blocked" ? "blocked" : "needs_you"), h("span", {}, askLabel(j))),
+    h("p", { style: { marginTop: "6px" } }, askText(j)),
+    last && [
+      h("div", { cls: "row between" }, h("h3", {}, `Read: ${[last.step, last.check].filter(Boolean).join(" ")}`), last.artifact && artifact(j, last, "Open full result", last.check)),
+      last.text && h("pre", { cls: "read" }, last.text),
+    ],
+    h("details", { "data-key": `term-${j.id}`, style: { marginTop: "10px" } }, h("summary", { cls: "small" }, "Or decide in the terminal"),
+      h("div", { cls: "row", style: { marginTop: "8px" } }, commands(j).map(copy))))] : []));
+}
+
+// One action bar per job, kept while the page lives: its textarea is never
+// rebuilt, so the draft, caret and focus outlast updates and closing the panel.
+const bars = new Map();
+const choiceLabel = (c) => words(c).replace(/^./, (x) => x.toUpperCase());
+
+function actionBar(id) {
+  let d = bars.get(id);
+  if (d) return d;
+  const warn = h("p", { cls: "warn", role: "alert" }, "The result changed, please read it again");
+  const label = h("label", { for: `say-${id}`, cls: "small" }), area = h("textarea", { id: `say-${id}`, rows: 3 });
+  const later = h("p", { cls: "muted small", style: { marginBottom: "6px" } }, `No session is waiting, so after deciding you will need to run /factory resume ${id}`);
+  const buttons = h("div", { cls: "row" }), form = h("div", {}, later, label, area, buttons);
+  const outcome = h("div", { tabindex: -1, role: "status" }), error = h("p", { cls: "error", role: "alert" });
+  d = { el: h("div", {}, warn, outcome, form, error), warn, label, area, later, buttons, form, outcome, error };
+  area.addEventListener("input", () => {
+    if (!d.problem?.startsWith("Say what")) return;
+    d.problem = "";
+    renderBar();
+  });
+  bars.set(id, d);
+  return d;
+}
+
+function renderBar() {
+  const j = data.jobs.find((x) => x.id === ui.panel);
+  if (!j) return;
+  const d = actionBar(j.id), need = needsHuman(j);
+  place($("p-bar"), [d.el]);
+  const key = need ? JSON.stringify([j.step, j.status, j.gate?.sha256, j.blocked, toRead(j)?.text]) : null;
+  // Back at a decision after the last one went through: start over.
+  if (need && d.sent && (d.sent.moved || d.sent.key !== key)) {
+    d.sent = null;
+    d.key = null;
+  }
+  if (need) {
+    if (d.key && d.key !== key && !d.sent) d.changed = true;
+    d.key = key;
+    d.shown = { step: j.step, seen: j.gate?.sha256 };
+  } else if (d.sent) d.sent.moved = true;
+
+  const kind = j.status === "blocked" ? ["retry"] : j.gate?.choices || [];
+  const sig = `${j.status}|${kind.join()}`;
+  if (need && d.built !== sig) {
+    d.built = sig;
+    const button = (text, action, choice, primary) => h("button", { type: "button", cls: primary && "primary",
+      // Plain clicks only: a modified Enter or click must not decide anything.
+      onclick: (e) => { if (!e.ctrlKey && !e.metaKey) send(j.id, action, choice, text, e.currentTarget); } }, text);
+    d.buttons.replaceChildren(...(j.status === "blocked" ? [button("Retry", "retry", undefined, true)] : [
+      ...kind.filter((c) => c !== "reject").map((c) => button(choiceLabel(c), "approve", c, c === "approve")),
+      ...(kind.includes("reject") ? [button("Reject", "reject")] : []),
+    ]));
+    d.label.textContent = j.status === "blocked" ? "Your answer" : "Message (optional to approve, required to reject)";
+  }
+  d.form.hidden = !need || Boolean(d.sent);
+  d.later.hidden = j.listening !== false;
+  d.warn.hidden = !need || !d.changed || Boolean(d.sent);
+  d.area.readOnly = Boolean(d.sending);
+  for (const b of d.buttons.children) b.disabled = Boolean(d.sending);
+  d.error.textContent = d.problem || "";
+  d.error.hidden = !d.problem;
+
+  const next = need ? "" : handoffText(j);
+  const said = d.sent ? d.sent.what : next ? "A decision was sent from this page." : !need && d.area.value ? "This job no longer needs a decision. Your draft is kept." : "";
+  const then = next || (d.sent ? (d.sent.moved ? "The session has picked it up." : "Waiting for the board to update.") : "");
+  const outcome = JSON.stringify([said, then]);
+  if (d.said !== outcome) {
+    d.said = outcome;
+    d.outcome.replaceChildren(...(said ? [h("p", {}, h("strong", {}, said)), then && h("p", {}, then),
+      next.startsWith("No session") && h("div", { style: { marginTop: "8px" } }, copy(`/factory resume ${j.id}`))] : []).filter(Boolean));
+  }
+  d.outcome.hidden = !said;
+  $("p-bar").hidden = d.form.hidden && d.outcome.hidden && d.error.hidden;
+}
+
+async function send(id, action, choice, text, button) {
+  const d = actionBar(id), message = d.area.value.trim();
+  if (d.sending) return;
+  if (action === "reject" && !message) {
+    d.problem = "Say what to change before rejecting.";
+    renderBar();
+    d.area.focus();
+    return;
+  }
+  const { step, seen } = d.shown, key = d.key;
+  const gate = data.jobs.find((x) => x.id === id)?.gate?.name;
+  Object.assign(d, { sending: true, problem: "" });
+  renderBar();
+  try {
+    const res = await fetch("/action", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job: id, step, action, choice, message: message || undefined, seen: action === "retry" ? undefined : seen }) });
+    const reply = await res.json().catch(() => null);
+    if (res.ok && reply?.ok) {
+      d.sent = { key, what: action === "retry" ? "You sent your answer and asked for a retry." : `You chose “${text}” for ${words(gate || "the gate")}.` };
+      d.area.value = "";
+      d.changed = false;
+    } else d.problem = reply?.error || `The server answered ${res.status}.`;
+  } catch {
+    d.problem = "Couldn't reach the server, so the decision may not have been recorded.";
+  }
+  d.sending = false;
+  if (ui.panel !== id) return;
+  renderBar();
+  (d.sent ? d.outcome : button).focus({ preventScroll: true });
+}
+
+const people = new Map();
+function renderPeople() {
+  const list = live[ui.panel] || [];
+  if (!$("p-workers").firstChild) $("p-workers").append(h("h3", {}, "Workers"), h("ul", { cls: "people" }));
+  $("p-workers").hidden = !list.length;
+  const rows = list.map((w) => {
+    const key = `${ui.panel}/${w.id}`;
+    let row = people.get(key);
+    if (!row) people.set(key, (row = { li: h("li"), name: h("strong"), state: h("span"), text: h("div", { cls: "muted small" }) }));
+    const old = row.badge;
+    row.badge = badge(w, old);
+    if (!old) row.li.append(row.badge, h("div", {}, row.name, " ", row.state, row.text));
+    row.li.className = w.nested ? "nested" : "";
+    row.name.textContent = w.name;
+    row.state.textContent = `· ${said(w)}`;
+    row.text.textContent = [w.description, note(w)].filter(Boolean).join(" · ");
+    return row.li;
+  });
+  place($("p-workers").lastChild, rows);
+}
+
+function showPanel(id) {
+  ui.panel = id;
+  // What was said last time is old news; the draft stays.
+  const d = bars.get(id);
+  if (d && !d.sending) Object.assign(d, { sent: null, said: null, problem: "", changed: false });
+  renderPanel();
+  $("panel").showModal();
+  $("panel").scrollTop = 0;
+}
+$("panel").addEventListener("close", () => {
+  // This event is queued, so another card may have opened the panel by now.
+  if ($("panel").open) return;
+  const c = cards.get(ui.panel);
+  ui.panel = null;
+  $("tip").hidden = true;
+  c?.open.focus({ preventScroll: true });
+});
+// The backdrop belongs to the dialog, so a press left of its box is outside it.
+$("panel").addEventListener("pointerdown", (e) => {
+  if (e.target === $("panel") && e.clientX < $("panel").getBoundingClientRect().left) {
+    e.preventDefault();
+    $("panel").close();
+  }
+});
+
+function render() {
+  if (!data) return;
+  const waiting = data.jobs.filter(needsHuman).length;
+  document.title = `${waiting ? `(${waiting}) ` : ""}${data.name} factory`;
+  $("title").textContent = `${data.name} factory`;
+  $("root").textContent = data.root;
+  $("needs").hidden = !waiting;
+  $("needs").textContent = `${waiting} need${waiting === 1 ? "s" : ""} you`;
+  $("loading").hidden = true;
+  $("board").hidden = ui.view !== "board";
+  $("insights").hidden = ui.view !== "insights";
+  $("nojobs").hidden = ui.view !== "board" || data.jobs.length > 0;
+  if (ui.view === "board") renderBoard();
+  else renderInsights();
+  if (ui.panel) renderPanel();
+}
+
+function route() {
+  ui.view = location.hash === "#insights" ? "insights" : "board";
+  for (const a of document.querySelectorAll("nav a")) a.toggleAttribute("aria-current", a.hash === `#${ui.view}`);
+  $("tip").hidden = true;
+  render();
+}
+addEventListener("hashchange", route);
+$("needs").addEventListener("click", () => {
+  if (ui.view !== "board") {
+    location.hash = "board";
+    route();
+  }
+  const el = $("board").querySelector(".kc.awaiting_gate, .kc.blocked");
+  el?.scrollIntoView({ block: "center", inline: "center", behavior: still.matches ? "auto" : "smooth" });
+  el?.querySelector(".open").focus({ preventScroll: true });
+});
+
+function online(ok) {
+  $("conn").textContent = ok ? "Live" : "Reconnecting";
+  $("conn").className = `small muted${ok ? "" : " off"}`;
+  $("lost").hidden = ok;
+}
+
+function connect() {
+  const events = new EventSource("/events");
+  const on = (name, run) => events.addEventListener(name, (e) => run(JSON.parse(e.data)));
+  events.onopen = () => online(true);
+  events.onerror = () => {
+    online(false);
+    // The browser retries by itself unless it has given up for good.
+    if (events.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+  };
+  on("factory", (d) => {
+    if (version && d.version !== version) return location.reload();
+    version = d.version;
+    data = d;
+    render();
+  });
+  on("workers", (d) => {
+    live = d;
+    if (!data) return;
+    for (const [id, c] of cards) iconRow(c, live[id] || []);
+    if (ui.panel) renderPeople();
+  });
+  on("problem", (d) => {
+    $("problem").hidden = !d.message;
+    $("problem").textContent = d.message || "";
+  });
+}
+route();
+connect();
+
 let resizing;
-addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(render, 150); });
-setInterval(render, 60000); // keeps running timers current
+addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => ui.view === "insights" && render(), 150); });
+let handoffs = "";
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-since]")) el.textContent = time(secs(el.dataset.since));
+  // An unclaimed handoff changes its wording after a minute, with no update.
+  const now = data?.jobs.map(handoffText).join() ?? "";
+  if (now !== handoffs) { handoffs = now; render(); }
+}, 1000);
+// Keeps the other running timers current.
+setInterval(() => { if (data && ui.view === "insights") renderInsights(); if (data && ui.panel) renderPanel(); }, 60000);
 </script>
 </body>
 </html>

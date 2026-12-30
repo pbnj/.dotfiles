@@ -27,6 +27,10 @@ x-factory:
   maxRework: 3
   # Shown to every worker, e.g. setup, test, lint, run.
   commands: {}
+  ship:
+    # How far a job goes: pr (open the PR), green (keep fixing until it is ready
+    # to merge; a person merges), merge, or deploy (merged, deployed, healthy).
+    until: deploy
   merge:
     method: squash
     # github_review: a person with write access approved the PR's current commit.
@@ -55,21 +59,21 @@ blueprint:
           x-factory:
             opensOn: [ready]
       to:
-        - stage: implement
+        - stage: build
           when: The user approved the spec.
           x-factory: { events: [spec_approval.approve] }
         - stage: spec
           when: The user rejected the spec with feedback.
           x-factory: { events: [spec_approval.reject] }
 
-    implement:
-      worker: implementer
+    build:
+      worker: builder
       inputs: The approved spec, plus any findings that sent the work back.
       outputs:
         What changed, how it was tested (with output), and any departure from
         the spec.
       prompt:
-        file: stages/implement.md
+        file: stages/build.md
       x-factory:
         commits: true
       to:
@@ -84,83 +88,35 @@ blueprint:
         Findings with file, line, impact and severity, or a statement of what
         was checked.
       prompt:
-        file: stages/review.md
+        file: stages/review.md # what applies to every check
       x-factory:
         readOnly: true
+        # Each check is a separate worker, all at once, and the script combines
+        # their verdicts. checks/security.md and checks/ui.md are there to add.
+        checks:
+          behavior:
+            prompt: { file: checks/behavior.md }
+            worker: verifier
+          quality:
+            prompt: { file: checks/quality.md }
       to:
-        - stage: verify
+        - stage: ship
           when: There are no blocking findings.
           x-factory: { events: [pass] }
-        - stage: implement
+        - stage: build
           when: At least one finding must be fixed before shipping.
           x-factory: { events: [changes_requested], rework: true }
 
-    verify:
-      worker: verifier
-      inputs: The acceptance criteria in the approved spec.
-      outputs:
-        Each acceptance criterion with the command or action used and what
-        happened.
-      prompt:
-        file: stages/verify.md
-      x-factory:
-        readOnly: true
-      to:
-        - stage: pr
-          when: Every acceptance criterion was observed working.
-          x-factory: { events: [pass] }
-        - stage: implement
-          when: A criterion failed or an existing behavior broke.
-          x-factory: { events: [fail], rework: true }
-
-    pr:
-      worker: foreman
-      outputs: The PR URL.
-      prompt:
-        file: stages/pr.md
-      x-factory:
-        action: open_pr
-        requires: [review, verify]
-      to:
-        - stage: babysit
-          when: The branch is pushed and the PR is open.
-          x-factory: { events: [opened] }
-
-    babysit:
-      worker: foreman
-      outputs: The PR state and what, if anything, needs fixing.
-      prompt:
-        file: stages/babysit.md
-      to:
-        - stage: merge
-          when: Checks pass and the current commit is approved.
-          x-factory: { events: [ready] }
-        - stage: implement
-          when: A failing check, conflict or review comment needs a code change.
-          x-factory: { events: [needs_fix], rework: true }
-
-    merge:
-      worker: foreman
-      outputs: The merge commit.
-      prompt:
-        file: stages/merge.md
-      x-factory:
-        action: merge
-      to:
-        - stage: verify_deploy
-          when: The PR was merged.
-          x-factory: { events: [merged] }
-        - stage: babysit
-          when: The PR stopped being mergeable.
-          x-factory: { events: [not_ready] }
-
-    verify_deploy:
+    ship:
       worker: foreman
       outputs:
-        The deployed version, each health check with its result, and how long it
-        was watched.
+        The PR, how far it got and the evidence, including any health check with
+        its result and how long it was watched.
       prompt:
-        file: stages/verify_deploy.md
+        file: stages/ship.md
+      x-factory:
+        action: ship
+        requires: [review]
       gates:
         remediation:
           prompt:
@@ -173,27 +129,16 @@ blueprint:
             choices: [revert, fix_forward, reject]
       to:
         - stage: end
-          when: The change is deployed and healthy.
-          x-factory: { events: [healthy] }
-        - stage: revert
-          when: The user chose to revert.
-          x-factory: { events: [remediation.revert], freshBranch: true }
-        - stage: implement
-          when: The user chose to fix forward.
-          x-factory: { events: [remediation.fix_forward], freshBranch: true }
-        - stage: verify_deploy
+          when: The level in the brief was reached.
+          x-factory: { events: [shipped] }
+        - stage: build
+          when: A failing check, conflict or review comment needs a code change.
+          x-factory: { events: [needs_fix], rework: true }
+        - stage: build
+          when: The user chose to revert or to fix forward.
+          x-factory:
+            events: [remediation.revert, remediation.fix_forward]
+            freshBranch: true
+        - stage: ship
           when: The user disputes the evidence.
           x-factory: { events: [remediation.reject] }
-
-    revert:
-      worker: implementer
-      inputs: The merge commit to undo and the evidence that it is unhealthy.
-      outputs: What was reverted, and anything a revert cannot undo.
-      prompt:
-        file: stages/revert.md
-      x-factory:
-        commits: true
-      to:
-        - stage: review
-          when: The revert is committed.
-          x-factory: { events: [done] }

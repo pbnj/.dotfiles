@@ -53,7 +53,7 @@ export const loadPrices = (): Prices =>
     readFileSync(resolve(import.meta.dir, "../../assets/prices.json"), "utf8"),
   );
 
-function parseJson<T>(text: string): T | null {
+export function parseJson<T>(text: string): T | null {
   try {
     return JSON.parse(text) as T;
   } catch {
@@ -74,18 +74,27 @@ const toolUses = (row: Row) => {
     : [];
 };
 
-/** The agent's transcript plus those of any subagents it started. */
-function transcripts(agent: string): Row[][] {
-  if (!/^[\w-]+$/.test(agent)) return [];
+/** Also keeps an id from becoming a path or a glob pattern. */
+export const isAgentId = (id: string) => /^[\w-]+$/.test(id);
+
+/** Where a subagent's transcript is; its .meta.json sits next to it. */
+export function findTranscript(agent: string): string | null {
+  if (!isAgentId(agent)) return null;
   const projects = join(
     process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
     "projects",
   );
-  const root = globSync(`*/*/subagents/agent-${agent}.jsonl`, {
+  const found = globSync(`*/*/subagents/agent-${agent}.jsonl`, {
     cwd: projects,
   })[0];
+  return found ? join(projects, found) : null;
+}
+
+/** The agent's transcript plus those of any subagents it started. */
+function transcripts(agent: string): Row[][] {
+  const root = findTranscript(agent);
   if (!root) return [];
-  const dir = join(projects, dirname(root));
+  const dir = dirname(root);
   const children = new Map<string, string>();
   for (const meta of globSync("agent-*.meta.json", { cwd: dir })) {
     const id = parseJson<{ toolUseId?: string }>(
@@ -94,7 +103,7 @@ function transcripts(agent: string): Row[][] {
     if (id) children.set(id, join(dir, meta.replace(".meta.json", ".jsonl")));
   }
   const found = new Map<string, Row[]>();
-  const todo = [join(projects, root)];
+  const todo = [root];
   for (let path = todo.pop(); path; path = todo.pop()) {
     if (found.has(path) || !existsSync(path)) continue;
     const rows = readRows(path);
@@ -108,7 +117,7 @@ function transcripts(agent: string): Row[][] {
 }
 
 /** API list price of one response, or null for a model we have no price for. */
-function price(model: string, u: ApiUsage, prices: Prices) {
+export function price(model: string, u: ApiUsage, prices: Prices) {
   const base = model.replace(/\[.*\]$/, "").replace(/-\d{8}$/, "");
   const rates = prices.models[base];
   if (!rates) return null;

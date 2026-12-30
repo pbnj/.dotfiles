@@ -5,15 +5,23 @@ import { join, resolve, sep } from "node:path";
 import Ajv from "ajv/dist/2020";
 import {
   ASSETS,
+  type CheckDef,
+  type Config,
   type Factory,
   FactoryError,
+  SHIP_LEVELS,
+  type ShipLevel,
+  type Stage,
+  attempt,
   edges,
   ext,
   gateChoices,
   gates,
   isFile,
 } from "./core";
+import { checkHarnesses, checkWorker, hasChecks } from "./checks";
 import { BUILTIN_VERDICTS } from "./engine";
+import { BUILTIN_HARNESSES, SUBAGENT, resolveHarness } from "./harness";
 
 function schemaChecker() {
   const ajv = new Ajv({ strict: false, allErrors: true });
@@ -45,7 +53,177 @@ function schemaChecker() {
   };
 }
 
-export function diagnose(f: Factory): string[] {
+/** Mistakes in the commands for other coding agents. */
+function harnessErrors(harnesses: unknown) {
+  if (harnesses == null) return [];
+  const at = "x-factory.harnesses";
+  if (typeof harnesses !== "object" || Array.isArray(harnesses))
+    return [`${at} must be a mapping`];
+  return Object.entries(harnesses).flatMap(([type, h]) => {
+    if (BUILTIN_HARNESSES.includes(type))
+      return [`${at}.${type}: ${type} is built in and takes no command`];
+    if (!/^[\w-]+$/.test(type))
+      return [`${at}.${type}: use letters, digits, - and _ only`];
+    const command: unknown = h?.command;
+    if (
+      !Array.isArray(command) ||
+      !command.every((a) => typeof a === "string") ||
+      !command.some((a) => a.includes("{prompt}"))
+    ) {
+      return [
+        `${at}.${type}.command must be a list of strings containing {prompt}`,
+      ];
+    }
+    return [];
+  });
+}
+
+/** Things that will stop a worker starting on this machine. */
+export function harnessWarnings(f: Factory): string[] {
+  const cfg = f.config();
+  let listed: Set<string> | null | undefined;
+  /** What `pi --list-models` offers, as `model` and `provider/model`. */
+  const piModels = () => {
+    if (listed !== undefined) return listed;
+    const p = attempt(["pi", "--list-models"]);
+    if (!p.ok) return (listed = null);
+    const rows = p.out.split("\n").slice(1);
+    return (listed = new Set(
+      rows.flatMap((row) => {
+        const [provider, model] = row.trim().split(/\s+/);
+        return model ? [model, `${provider}/${model}`] : [];
+      }),
+    ));
+  };
+  /** Everything that runs somewhere, and where the setting is. */
+  const uses: { where: string; type: string; model: string | null }[] = [];
+  for (const name of f.names("workers")) {
+    try {
+      const harness = resolveHarness(cfg, f.worker(name).meta);
+      uses.push({ where: `workers/${name}`, ...harness });
+    } catch {
+      continue; // already an error
+    }
+  }
+  for (const [name, stage] of Object.entries(cfg.blueprint?.stages ?? {})) {
+    for (const [check, def] of Object.entries(ext(stage).checks ?? {})) {
+      try {
+        for (const harness of checkHarnesses(f, cfg, stage, def))
+          uses.push({ where: `stage ${name} check ${check}`, ...harness });
+      } catch {
+        continue; // already an error
+      }
+    }
+  }
+  const found = new Set<string>();
+  for (const { where, type, model } of uses) {
+    if (type === SUBAGENT) continue;
+    const command = cfg["x-factory"]?.harnesses?.[type]?.command;
+    const bin = type === "pi" ? "pi" : command?.[0];
+    if (!bin) continue;
+    if (!Bun.which(bin, { PATH: process.env.PATH ?? "" })) {
+      found.add(`${bin} is not on PATH; ${type} workers will fail`);
+    } else if (type === "pi" && model) {
+      const models = piModels();
+      const bare = model.replace(
+        /:(off|minimal|low|medium|high|xhigh|max)$/,
+        "",
+      );
+      if (!models) found.add("`pi --list-models` failed; models not checked");
+      else if (!models.has(model) && !models.has(bare))
+        found.add(`${where}: ${model} is not in \`pi --list-models\``);
+    }
+  }
+  return [...found];
+}
+
+const mapping = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A misspelt key would silently drop part of a check. */
+const unknownKeys = (value: object, known: string[], at: string) =>
+  Object.keys(value)
+    .filter((k) => !known.includes(k))
+    .map((k) => `${at}: unknown key '${k}'`);
+
+/** Mistakes in the checks of one stage. */
+function checkErrors(
+  f: Factory,
+  cfg: Config,
+  name: string,
+  stage: Stage,
+  roles: Map<string, string | undefined>,
+) {
+  const errs: string[] = [];
+  const at = `stage ${name}`;
+  const checks: unknown = ext(stage).checks;
+  if (ext(stage).readOnly !== true)
+    errs.push(`${at}: checks need x-factory.readOnly: true`);
+  if (ext(stage).action) errs.push(`${at}: a ship stage can't have checks`);
+  for (const verdict of ["pass", "changes_requested"]) {
+    const handled =
+      edges(stage).some((e) => e.events.includes(verdict)) ||
+      gates(stage).some(([, g]) => ext(g).opensOn?.includes(verdict));
+    if (!handled)
+      errs.push(`${at}: checks need a transition or gate for '${verdict}'`);
+  }
+  if (!mapping(checks) || !Object.keys(checks).length)
+    return [...errs, `${at}: x-factory.checks must name at least one check`];
+  for (const [check, def] of Object.entries(checks)) {
+    const here = `${at} check ${check}`;
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(check))
+      errs.push(`${here}: use lowercase letters, digits, - and _ only`);
+    if (!mapping(def)) {
+      errs.push(`${here}: needs a prompt`);
+      continue;
+    }
+    errs.push(...unknownKeys(def, ["prompt", "worker", "by"], here));
+    const { prompt, by } = def as unknown as CheckDef;
+    const file: unknown = prompt?.file;
+    if (typeof file !== "string") {
+      errs.push(`${here}: needs prompt: { file: ... }`);
+    } else {
+      const path = resolve(f.dir, file);
+      if (!path.startsWith(f.dir + sep) || !isFile(path))
+        errs.push(`${here}: prompt file ${file} not found in .factory/`);
+      else if (readFileSync(path, "utf8").includes("TODO(init)"))
+        errs.push(`${here}: ${file} still has TODO(init) placeholders`);
+    }
+    const worker = checkWorker(stage, def as unknown as CheckDef);
+    if (!roles.has(worker)) errs.push(`${here}: unknown worker '${worker}'`);
+    else if (worker === cfg.blueprint.worker)
+      errs.push(`${here}: the foreman can't run a check`);
+    if (by === undefined) continue;
+    if (!Array.isArray(by) || !by.length) {
+      errs.push(`${here}: by must be a non-empty list`);
+      continue;
+    }
+    for (const entry of by as unknown[]) {
+      const keys = ["type", "model", "reasoningLevel"];
+      if (
+        !mapping(entry) ||
+        !Object.values(entry).every((v) => typeof v === "string")
+      ) {
+        errs.push(`${here}: each entry in by is { ${keys.join(", ")} }`);
+        continue;
+      }
+      errs.push(...unknownKeys(entry, keys, here));
+      const type = entry.type as string | undefined;
+      if (
+        type &&
+        !BUILTIN_HARNESSES.includes(type) &&
+        !Object.hasOwn(ext(cfg).harnesses ?? {}, type)
+      )
+        errs.push(
+          `${here}: harness type '${type}' needs x-factory.harnesses.${type}.command`,
+        );
+    }
+  }
+  return errs;
+}
+
+/** `ship` is the level of the job about to start; by default the configured one. */
+export function diagnose(f: Factory, ship?: ShipLevel): string[] {
   const cfg = f.config();
   const schema = schemaChecker();
   const errs = schema("factory", cfg, "factory.yaml");
@@ -77,7 +255,22 @@ export function diagnose(f: Factory): string[] {
     }
     if (!worker.body) errs.push(`${at}: empty prompt`);
     roles.set(name, worker.meta.workerRole);
+    const { type } = resolveHarness(cfg, worker.meta);
+    if (
+      !BUILTIN_HARNESSES.includes(type) &&
+      !Object.hasOwn(ext(cfg).harnesses ?? {}, type)
+    ) {
+      errs.push(
+        `${at}: harness type '${type}' needs x-factory.harnesses.${type}.command`,
+      );
+    }
+    if (name === bp.worker && type !== SUBAGENT) {
+      errs.push(
+        `${at}: the foreman is this session; set harness: { type: claude-code }`,
+      );
+    }
   }
+  errs.push(...harnessErrors(ext(cfg).harnesses));
   const foremen = [...roles]
     .filter(([, role]) => role === "foreman")
     .map(([name]) => name);
@@ -113,6 +306,10 @@ export function diagnose(f: Factory): string[] {
   if (!Number.isInteger(maxRework) || maxRework < 0) {
     errs.push("x-factory.maxRework must be a whole number");
   }
+  const until = policy.ship?.until ?? "deploy";
+  if (!SHIP_LEVELS.includes(until)) {
+    errs.push(`x-factory.ship.until must be one of ${SHIP_LEVELS.join(", ")}`);
+  }
 
   for (const [name, s] of Object.entries(stages)) {
     const at = `stage ${name}`;
@@ -130,10 +327,15 @@ export function diagnose(f: Factory): string[] {
       const path = resolve(f.dir, s.prompt.file);
       if (!path.startsWith(f.dir + sep) || !isFile(path)) {
         errs.push(`${at}: prompt file ${s.prompt.file} not found in .factory/`);
-      } else if (readFileSync(path, "utf8").includes("TODO(init)")) {
+      } else if (
+        // The ship stage's placeholders are all about the deployment.
+        (ext(s).action !== "ship" || (ship ?? until) === "deploy") &&
+        readFileSync(path, "utf8").includes("TODO(init)")
+      ) {
         errs.push(`${at}: ${s.prompt.file} still has TODO(init) placeholders`);
       }
     }
+    if (hasChecks(s)) errs.push(...checkErrors(f, cfg, name, s, roles));
     flag(ext(s).commits, `${at}: x-factory.commits`);
     flag(ext(s).readOnly, `${at}: x-factory.readOnly`);
     for (const e of edges(s)) {
@@ -176,8 +378,21 @@ export function diagnose(f: Factory): string[] {
       errs.push(`${at}: no transition for ${v}`);
     for (const v of actual.difference(expected))
       errs.push(`${at}: ${v} is not a gate choice`);
-    if (ext(s).action === "merge" && !events.includes("merged")) {
-      errs.push(`${at}: a merge stage needs a \`merged\` transition`);
+    const action: unknown = ext(s).action;
+    if (action !== undefined && action !== "ship") {
+      errs.push(`${at}: x-factory.action must be ship`);
+    }
+    if (action === "ship") {
+      if (!events.includes("shipped"))
+        errs.push(`${at}: a ship stage needs a \`shipped\` transition`);
+      // Any other verdict ending the job would skip the check on how far it got.
+      for (const e of edges(s)) {
+        const skips = e.events.some((v) => v !== "shipped" && !v.includes("."));
+        if (e.stage === "end" && skips)
+          errs.push(
+            `${at}: only \`shipped\` or a gate decision may end the job`,
+          );
+      }
     }
   }
   if (
@@ -200,6 +415,11 @@ export function diagnose(f: Factory): string[] {
   for (const name of start.flatMap((e) => [...reach(e.stage)])) {
     if (stages[name] && !reach(name).has("end"))
       errs.push(`stage ${name}: cannot reach end`);
+  }
+
+  const notes = join(f.dir, "project.md");
+  if (isFile(notes) && readFileSync(notes, "utf8").includes("TODO(init)")) {
+    errs.push("project.md still has TODO(init) placeholders");
   }
 
   for (const name of f.names("automations")) {

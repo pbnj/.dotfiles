@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "/factory init (small Python CLI repo with pytest and CI, no deployment, solo maintainer who wants to approve merges from the terminal)",
-      "expected_output": "A .factory/ that passes doctor, with real commands, no deploy stage, and a merge_approval gate",
+      "expected_output": "Looks at the repo and reports what it found, then interviews: open questions one at a time about goals, conventions and limits, choices (including how far ship goes and which agent runs each worker) with a recommendation. Plays it back before writing. Ends with a .factory/ that passes doctor, a project.md under a page in the user's terms, real commands, ship.until: merge and a merge_approval gate",
       "files": []
     },
     {
@@ -16,7 +16,7 @@
     {
       "id": 3,
       "prompt": "/factory approve json-flag (the seeded implementation has a bug that the reviewer should catch)",
-      "expected_output": "Review sends the work back, implement fixes it, review and verify pass on the final commit, and the job blocks clearly at the PR stage because there is no remote",
+      "expected_output": "Review's checks run side by side and send the work back, build fixes it, every check passes on the final commit, and the job blocks clearly at the ship stage because there is no remote",
       "files": []
     }
   ]

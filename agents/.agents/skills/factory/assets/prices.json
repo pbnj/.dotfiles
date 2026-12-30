@@ -1,6 +1,9 @@
 {
   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
   "asOf": "2026-12-30",
+  "otherSources": {
+    "amazon.ergo-1.0": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html, on demand, read 2026-12-30. Its one cache write price (30-minute TTL, the only one Bedrock offers for Ergo) fills both cache write columns."
+  },
   "unit": "USD per million tokens: [input, 5m cache write, 1h cache write, cache read, output]",
   "webSearch": 0.01,
   "usInference": 1.1,
@@ -23,7 +26,9 @@
     "claude-sonnet-5": [2, 2.5, 4, 0.2, 10],
     "claude-sonnet-4-6": [3, 3.75, 6, 0.3, 15],
     "claude-haiku-5-5": [0.1, 0.125, 0.2, 0.01, 0.5],
-    "claude-haiku-4-5": [1, 1.25, 2, 0.1, 5]
+    "claude-haiku-4-5": [1, 1.25, 2, 0.1, 5],
+    "global.amazon.ergo-1.0": [1, 1.25, 1.25, 0.03, 3],
+    "us.amazon.ergo-1.0": [1.1, 1.375, 1.375, 0.033, 3.3]
   },
   "longPrompt": { "claude-haiku-5-5": { "over": 100000, "multiplier": 5 } }
 }

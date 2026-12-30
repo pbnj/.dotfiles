@@ -1,20 +1,13 @@
-// The data behind `factory visualize`. The page itself is assets/dashboard/index.html.
+// The data behind `factory dashboard`. The page itself is assets/dashboard/index.html.
 
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  ASSETS,
-  type Factory,
-  type Job,
-  OPEN,
-  edges,
-  ext,
-  gates,
-  now,
-  pickModel,
-  writeAtomic,
-} from "./core";
+import { type Factory, type Job, OPEN, edges, ext, gates, now } from "./core";
+import { checkWorker, totalUsage } from "./checks";
+import { mergeApproved } from "./engine";
+import { resolveHarness } from "./harness";
 import { type Usage, loadPrices } from "./usage";
+import { listening } from "./wait";
 
 const TEXT_LIMIT = 20_000;
 
@@ -33,6 +26,8 @@ interface Step {
   artifact: string | null;
   text: string | null;
   usage: Usage | null;
+  /** Null on a stage that one worker does alone. */
+  checks: ReturnType<typeof stepChecks>;
   segments: Segment[];
 }
 
@@ -46,6 +41,24 @@ function readText(path: string) {
   return text.length <= TEXT_LIMIT
     ? text
     : `${text.slice(0, TEXT_LIMIT)}\n\n[cut here; open the file for the rest]`;
+}
+
+function stepChecks(job: Job, step: string) {
+  return (
+    job.checks[step]?.map((r) => ({
+      id: r.id,
+      check: r.check,
+      worker: r.worker,
+      harness: r.type,
+      model: r.model,
+      verdict: r.verdict,
+      note: r.note,
+      text:
+        r.verdict && OPEN.includes(job.status) ? readText(r.artifact) : null,
+      artifact: Boolean(r.verdict && r.sha256),
+      usage: r.usage,
+    })) ?? null
+  );
 }
 
 /** Turn the event log into one record per stage visit, with timed segments. */
@@ -75,7 +88,10 @@ function jobSteps(job: Job): Step[] {
           result && OPEN.includes(job.status)
             ? readText(result.artifact)
             : null,
-        usage: job.usage[step] ?? null,
+        usage: job.checks[step]
+          ? totalUsage(job.checks[step])
+          : (job.usage[step] ?? null),
+        checks: stepChecks(job, step),
         segments: [],
       });
       change("working", at);
@@ -105,6 +121,22 @@ function approvals(job: Job) {
       },
     ];
   });
+}
+
+/** How far a job in the ship stage has got, from what the script recorded. */
+function shipProgress(job: Job) {
+  const stage = job.stage ? job.blueprint.stages[job.stage] : undefined;
+  if (!stage || ext(stage).action !== "ship" || !OPEN.includes(job.status))
+    return null;
+  const { pr, startHead } = job;
+  const phase = !pr
+    ? "pr"
+    : pr.mergeSha
+      ? "deploy"
+      : mergeApproved(job, startHead)
+        ? "merge"
+        : "green";
+  return { until: job.ship, phase };
 }
 
 function jobData(f: Factory, job: Job) {
@@ -144,17 +176,21 @@ function jobData(f: Factory, job: Job) {
             name: g.name,
             choices: g.choices,
             artifact: g.artifact,
+            sha256: g.sha256,
             prompt: job.blueprint.stages[stage]?.gates?.[g.name]?.prompt,
           }
         : null,
     blocked: status === "blocked" ? (job.blocked?.reason ?? null) : null,
+    listening: listening(f.jobDir(job)),
+    handoff: job.handoff,
+    ship: shipProgress(job),
     steps: jobSteps(job),
     approvals: approvals(job),
     request: readText(join(f.jobDir(job), "request.md")),
   };
 }
 
-function build(f: Factory) {
+export function build(f: Factory, jobs: Job[] = f.allJobs()) {
   const cfg = f.config();
   const bp = cfg.blueprint;
   const stages = Object.entries(bp.stages).map(([name, s]) => ({
@@ -183,8 +219,15 @@ function build(f: Factory) {
       return {
         name,
         description: meta.description,
-        model: pickModel(meta) ?? pickModel(cfg.workerDefaults),
-        stages: stages.filter((s) => s.worker === name).map((s) => s.name),
+        model: resolveHarness(cfg, meta).model,
+        stages: Object.entries(bp.stages)
+          .filter(([, s]) => {
+            const checks = Object.values(ext(s).checks ?? {});
+            return checks.length
+              ? checks.some((c) => checkWorker(s, c) === name)
+              : s.worker === name;
+          })
+          .map(([stage]) => stage),
       };
     }),
     automations: f.names("automations").map((name) => {
@@ -194,22 +237,7 @@ function build(f: Factory) {
       );
       return { name, title: meta.displayName, triggers };
     }),
-    jobs: f.allJobs().map((j) => jobData(f, j)),
+    jobs: jobs.map((j) => jobData(f, j)),
     prices: { asOf, source },
   };
-}
-
-export const dashboardDir = (f: Factory) => join(f.dir, "dashboard");
-
-export function writeDashboard(f: Factory) {
-  const data = JSON.stringify(build(f));
-  const dir = dashboardDir(f);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, ".gitignore"), "*\n");
-  copyFileSync(
-    join(ASSETS, "dashboard", "index.html"),
-    join(dir, "index.html"),
-  );
-  writeAtomic(join(dir, "data.js"), `window.receiveFactory(${data});\n`);
-  return join(dir, "index.html");
 }
