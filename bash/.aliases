@@ -10,3 +10,5 @@ alias vi="vim --clean"
 
 alias opus="claude --model opus"
 alias fable="claude --model fable"
+alias sonnet="claude --model sonnet"
+alias ergo="pi --model amazon-bedrock/us.amazon.ergo-1.0"
