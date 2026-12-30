@@ -24,6 +24,7 @@
 #              redirects it to the PR when the number is one): owner/repo#123
 #              as written, and repo#123 when a clone of repo is under
 #              ~/Projects/github.com/<owner>/, once per owner.
+#              file:// URLs are listed as http(s) ones are.
 #              tmux keeps OSC 8 hyperlink targets (apps like Claude Code show a
 #              label and hide the URL in the escape), so those are listed too.
 #              Rex's captures don't carry them, so there only URLs shown as
@@ -361,20 +362,25 @@ if [[ "${2:-}" == "--list" ]]; then
     LINEAR_KEYS="${linear_keys}" LINEAR_WORKSPACE="${linear_workspace}" \
       JIRA_KEYS="${jira_keys}" JIRA_SITE="${jira_site}" GITHUB_REPOS="${github_repos}" perl -ne '
       BEGIN {
+        use Sys::Hostname;
+        $host = hostname;
         %keys = map { $_ => 1 } split " ", $ENV{LINEAR_KEYS};
         %jira = map { $_ => 1 } split " ", $ENV{JIRA_KEYS};
         # Lowercased repo name => owner/repo of each clone of it.
         push @{ $clones{lc((split m{/})[1])} }, $_ for split " ", $ENV{GITHUB_REPOS};
       }
+      # ls --hyperlink and the like name this machine in file:// targets, which
+      # browsers reject.
+      s{file://\Q$host\E/}{file:///}gi;
       # OSC 8 hyperlink targets, then strip escapes to read the text. A target
       # is taken as the app sent it, except that it ends at "|" or a
       # box-drawing border, which apps that link URLs in text can sweep in.
-      print "$1\n" while /\e\]8;[^;\a\e]*;(https?:\/\/(?:(?!\xe2[\x94\x95])[^\a\e|])+)/g;
+      print "$1\n" while /\e\]8;[^;\a\e]*;((?:https?|file):\/\/(?:(?!\xe2[\x94\x95])[^\a\e|])+)/g;
       s/\e\][^\a\e]*(?:\a|\e\\)//g;
       s/\e\[[0-9;:?<=>]*[ -\/]*[@-~]//g;
       # A URL stops at whitespace, quotes, brackets, backticks, "|", and the
       # box-drawing borders TUIs draw (U+2500-U+257F: \xe2\x94 or \xe2\x95).
-      for (/(https?:\/\/(?:(?!\xe2[\x94\x95])[^\s\x27"<>()\[\]`|])+)/g) {
+      for (/((?:https?|file):\/\/(?:(?!\xe2[\x94\x95])[^\s\x27"<>()\[\]`|])+)/g) {
         s/[.,;:!?]+$//;
         print "$_\n" unless /\xe2\x80\xa6$/;
       }
