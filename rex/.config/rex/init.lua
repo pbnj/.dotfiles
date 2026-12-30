@@ -406,6 +406,39 @@ rex.action({
 })
 rex.bind("ctrl+b>b", "terminal_browser")
 
+-- The same, but asks for the url first, for the command palette, which can't
+-- pass one. Cancelling, or leaving it empty, opens nothing.
+rex.action({
+  name = "terminal_browser_url",
+  title = "Open Terminal Browser at URL…",
+  category = "Browser",
+  keywords = "terminal-browser web browser url address go to localhost html split pane",
+  args = { url = "string?" },
+  run = function(ctx, args)
+    local url, why = args and args.url, nil
+    if not url or url == "" then
+      url, why = rex.ui.input({
+        title = "Open URL in Terminal Browser",
+        placeholder = "URL, localhost:3000, or an html file",
+        confirm = "Open",
+      })
+    end
+    if url == nil then
+      if why ~= "cancelled" then
+        rex.log("warn", "terminal browser url: " .. tostring(why))
+      end
+      return
+    end
+    url = url:match("^%s*(.-)%s*$")
+    if url == "" then
+      return
+    end
+    return program_open("split", "browser", "rex-terminal-browser", "open", url)(
+      ctx
+    )
+  end,
+})
+
 -- A pane that runs script (bash -lc) in cwd, then waits for a key and
 -- closes, so its output stays readable once it finishes (or fails, e.g.
 -- when there's no PR). A script that exits 130, stopped by the user (Esc),
