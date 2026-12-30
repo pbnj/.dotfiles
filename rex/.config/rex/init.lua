@@ -1107,8 +1107,9 @@ rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 rex.bind("ctrl+b>ctrl+[", "pane.copy_mode.enter")
 
 -- ctrl+b q: quote reply. Pastes the selected text into the focused block's
--- prompt as a Markdown quote ("> " before each line), with the cursor below it
--- and nothing submitted. ctrl+b ctrl+q works too, for when ctrl is still held.
+-- prompt as a Markdown quote ("> " before each line), with a blank line before
+-- the cursor, and before the quote if the cursor's line has text. Nothing is
+-- submitted. ctrl+b ctrl+q works too, for when ctrl is still held.
 -- Lua can't read the selection, so this copies it (pane.copy) and reads the
 -- clipboard. A program that handles the mouse itself, such as Claude Code in
 -- fullscreen, has its own selection that Rex can't see; those copy on select,
@@ -1136,7 +1137,7 @@ local function quote(text)
   for i, line in ipairs(lines) do
     lines[i] = line == "" and ">" or "> " .. line:sub(indent + 1)
   end
-  return table.concat(lines, "\n") .. "\n\n"
+  return table.concat(lines, "\n")
 end
 
 -- Without bracketed paste each newline would submit a line, and a shell would
@@ -1152,6 +1153,24 @@ local function bracketed_paste(ctx)
     end
   end
   return false
+end
+
+-- Whether there's text before the cursor on its line, judged by the column: an
+-- agent's prompt or indent ("❯ ", "› ", "  ") is at most two columns wide.
+local function cursor_after_text(ctx)
+  local result, err = rex.call("com.superlogical.terminal.format", {
+    session_id = ctx.session_id,
+    block_id = ctx.block_id,
+    args = { format = "vt", extra_cursor = true },
+  })
+  if err ~= nil then
+    error(err, 0)
+  end
+  local column
+  for found in result.content:gmatch("\27%[%d+;(%d+)H") do
+    column = tonumber(found)
+  end
+  return (column or 1) > 3
 end
 
 -- The Rex app to copy from: the one that ran the action, else (for `rex do`,
@@ -1214,13 +1233,21 @@ rex.action({
     if not text then
       error("nothing selected or copied to quote", 0)
     end
-    local _, paste_err = rex.call("block.event", {
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-      event = { type = "paste", payload = { text = text } },
-    })
-    if paste_err ~= nil then
-      error(paste_err, 0)
+    -- The line breaks are pasted on their own: Claude Code folds a long paste
+    -- into a "[Pasted text]" placeholder, trailing newlines included.
+    local parts = { text, "\n\n" }
+    if cursor_after_text(ctx) then
+      table.insert(parts, 1, "\n\n")
+    end
+    for _, part in ipairs(parts) do
+      local _, paste_err = rex.call("block.event", {
+        session_id = ctx.session_id,
+        block_id = ctx.block_id,
+        event = { type = "paste", payload = { text = part } },
+      })
+      if paste_err ~= nil then
+        error(paste_err, 0)
+      end
     end
     return true
   end,
