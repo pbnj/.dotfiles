@@ -9,9 +9,11 @@
 #              `gh pr checks`), a repo with `gh repo view`,
 #              a Jira issue or a Confluence page with `twg` (Atlassian's
 #              Teamwork Graph CLI, rendered as Markdown with bat); any other
-#              URL, and every URL on CTRL-B, opens in the browser. With a flag,
-#              ENTER opens the browser. With --terminal-browser, ENTER (flag
-#              or not) opens each in terminal-browser in a split instead.
+#              URL opens in terminal-browser in a split (tmux: the browser).
+#              Every URL on CTRL-B opens in the browser. With --url, --repo,
+#              --pr or --checks, ENTER opens terminal-browser (tmux: the
+#              browser). With --terminal-browser, ENTER (flag or not) opens
+#              each in terminal-browser in a split.
 #              The preview pane shows the highlighted URL with the same
 #              viewer (a PR or issue without its comments); CTRL-/ toggles it.
 #              Linear issue IDs (ENG-123) are listed too, as their issue URL,
@@ -121,16 +123,17 @@ open_split() {
     dir="$(rex-best-fit "${target}" 2>/dev/null)" || dir=right
   fi
   for url in "$@"; do
-    if [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" ]]; then
-      # The pane closes with the browser, unless it fails to start.
-      # shellcheck disable=SC2016 # $1 expands in the split's bash
-      view_script='rex-terminal-browser open "$1" || read -rsn1 -p "Press any key to close"'
-      view_args=("${url}")
-    elif viewer "${url}"; then
+    # In Rex, a URL without a viewer opens in terminal-browser too.
+    if [[ -z "${FZF_URLS_TERMINAL_BROWSER:-}" ]] && viewer "${url}"; then
       # Keep the output on screen until a key is pressed; the block scrolls
       # it, so no pager.
       view_script="export GH_PAGER=cat PAGER=cat; ${view_script}
         ((\$? == 130)) || read -rsn1 -p 'Press any key to close'"
+    elif [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" || "${target}" == block:* ]]; then
+      # The pane closes with the browser, unless it fails to start.
+      # shellcheck disable=SC2016 # $1 expands in the split's bash
+      view_script='rex-terminal-browser open "$1" || read -rsn1 -p "Press any key to close"'
+      view_args=("${url}")
     else
       open "${url}"
       continue
@@ -461,6 +464,13 @@ repo) prompt='Repo(s)> ' ;;
 pr) prompt='PR(s)> ' ;;
 checks) prompt='PR checks> ' ;;
 *) prompt='URL(s)> ' ;;
+esac
+
+# In Rex, these flags' ENTER opens terminal-browser rather than the browser.
+case "${target}:${only}" in
+block:*:url | block:*:repo | block:*:pr | block:*:checks)
+  export FZF_URLS_TERMINAL_BROWSER=1
+  ;;
 esac
 
 # With a flag, a list of one opens it straight away. The list loads after fzf

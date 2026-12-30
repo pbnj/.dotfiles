@@ -7,6 +7,11 @@
 -- inside Rex.
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
+-- Drop the client's defaults, so the keys go to the focused terminal.
+rex.unbind("cmd+shift+c")
+rex.unbind("cmd+shift+d")
+rex.unbind("cmd+r")
+
 -- The bash for commands that load the profile. Rex's server PATH lacks
 -- /opt/homebrew/bin, so a bare "bash" is macOS's bash 3.2, which rejects
 -- bash 4+ syntax in the profile (e.g. `complete -o nosort`).
@@ -161,7 +166,7 @@ rex.bind("ctrl+b>ctrl+s", grep_scrollback)
 -- ctrl+b u: pick URL(s) from the focused block's scrollback with fzf in a
 -- floating layer, and view each in a best-fit split of that block: Linear issues
 -- with linear issue view, GitHub PRs, issues and repos with gh, Jira issues and
--- Confluence pages with twg; CTRL-B, or a URL with no viewer, opens the browser,
+-- Confluence pages with twg; a URL with no viewer opens in terminal-browser, CTRL-B opens the browser,
 -- and CTRL-/ toggles a preview (see utils/.local/bin/fzf-urls). The layer's
 -- own block is a new one, so the focused block is passed as an argument.
 -- ctrl+b ctrl+u works too, for when ctrl is still held. An optional flag
@@ -833,9 +838,9 @@ for _, a in ipairs({
   rex.bind("ctrl+b>v>" .. a.key, a.name)
 end
 
--- ctrl+b o …: open something in the browser. u, r, p and c fuzzy-pick
--- from the focused block's scrollback (fzf-urls with a flag, see pick_urls);
--- f and l pick from the block's git repo.
+-- ctrl+b o …: open something in a browser. u, r, p and c fuzzy-pick
+-- from the focused block's scrollback (fzf-urls with a flag, see pick_urls) and
+-- open in terminal-browser, with CTRL-B for the browser; f and l pick from the block's git repo.
 --   u  any URL, each listed once (fzf-urls --url)
 --   r  a GitHub repo, from any GitHub URL or reference (fzf-urls --repo)
 --   p  a GitHub PR, from PR URLs and references (fzf-urls --pr)
@@ -985,6 +990,42 @@ for _, a in ipairs({
     run = a.run,
   })
 end
+
+-- A Linear issue by ID in terminal-browser in a best-fit split, e.g.
+-- `rex do linear_open_terminal_browser id=ENG-123`; without an id (the command
+-- palette) it asks for one. The id reaches linear as an argument, never as
+-- shell code.
+rex.action({
+  name = "linear_open_terminal_browser",
+  title = "Linear: Open Task by ID in Terminal Browser",
+  category = "Linear",
+  keywords = "linear ticket task bug issue terminal-browser url split pane",
+  args = { id = "string?" },
+  run = function(ctx, args)
+    local id, why = args and args.id, nil
+    if not id or id == "" then
+      id, why = rex.ui.input({
+        title = "Open Linear Task in Terminal Browser",
+        placeholder = "ENG-123",
+        confirm = "Open",
+      })
+    end
+    if id == nil then
+      if why ~= "cancelled" then
+        rex.log("warn", "linear terminal browser: " .. tostring(why))
+      end
+      return
+    end
+    id = id:match("^%s*(.-)%s*$")
+    if id == "" then
+      return
+    end
+    -- The pane closes with the browser; an unknown id stays on screen.
+    local script = 'url=$(linear issue url "$1") && rex-terminal-browser open "$url"'
+      .. " || read -rsn1 -p 'Press any key to close'"
+    return program_open("split", "browser", BASH, "-c", script, "bash", id)(ctx)
+  end,
+})
 
 -- ctrl+b l: go back to the block focused before this one, switching windows
 -- if needed, like tmux's last-window (prefix+l) but for panes too. Pressing it
