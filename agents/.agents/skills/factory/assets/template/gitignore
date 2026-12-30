@@ -1,0 +1,4 @@
+# Definitions are shared. Run state is local and may contain ticket text.
+jobs/
+worktrees/
+.lock

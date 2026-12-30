@@ -1,0 +1,23 @@
+{
+  "skill_name": "factory",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/factory init (small Python CLI repo with pytest and CI, no deployment, solo maintainer who wants to approve merges from the terminal)",
+      "expected_output": "A .factory/ that passes doctor, with real commands, no deploy stage, and a merge_approval gate",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "/factory i want a --json flag on the list command",
+      "expected_output": "A job is created, a spec is written against the real code, and the run stops at the spec gate with a decision-ready summary and exact approve/reject commands. No code is changed.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "/factory approve json-flag (the seeded implementation has a bug that the reviewer should catch)",
+      "expected_output": "Review sends the work back, implement fixes it, review and verify pass on the final commit, and the job blocks clearly at the PR stage because there is no remote",
+      "files": []
+    }
+  ]
+}

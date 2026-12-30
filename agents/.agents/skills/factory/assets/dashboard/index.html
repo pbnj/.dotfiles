@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --line: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d; --idle: #c2c2c2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --line: #303030; --axis: #474747; --ring: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --idle: #474747;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 32px 0 10px; }
+h3 { font-size: 14px; margin: 0 0 2px; }
+p { margin: 0; overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.grid { display: grid; gap: 12px; }
+.tiles { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+.charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.tile b { display: block; font-size: 26px; font-weight: 600; line-height: 1.25; }
+button, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+code, pre { font: 12px/1.5 ui-monospace, Menlo, monospace; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--wash); border-radius: 6px; padding: 10px 12px; margin: 6px 0 0; max-height: 420px; overflow: auto; }
+a { color: inherit; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; white-space: nowrap; }
+tr:last-child > td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status { white-space: nowrap; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--idle); }
+.dot.running { background: var(--s1); } .dot.waiting { background: var(--s3); } .dot.done { background: var(--good); }
+.dot.awaiting_gate { background: var(--warn); } .dot.blocked { background: var(--bad); }
+.need { border-left: 4px solid var(--warn); } .need.blocked { border-left-color: var(--bad); }
+.need + .need { margin-top: 10px; }
+.dag { position: relative; margin: 0 auto; }
+.dag svg { position: absolute; inset: 0; overflow: visible; }
+.edge { fill: none; stroke: var(--axis); stroke-width: 1.5; }
+.edge.back { stroke-dasharray: 5 4; }
+.hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; outline: none; }
+.link:hover .edge, .link:focus-within .edge { stroke: var(--ink); stroke-width: 2; }
+.arrow { fill: var(--axis); }
+.link:hover .arrow, .link:focus-within .arrow { fill: var(--ink); }
+.elabel { font-size: 11px; fill: var(--ink-2); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 6px; stroke-linejoin: round; pointer-events: none; }
+.gate { fill: var(--warn); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
+.node { position: absolute; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 7px 4px; text-align: center; line-height: 1.3; }
+.node.busy { border: 2px solid var(--s1); padding: 6px 3px; }
+.node.end { border-radius: 999px; display: grid; place-items: center; color: var(--ink-2); }
+.node strong { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .jobs { display: flex; justify-content: center; height: 24px; }
+.jobdot { border: 0; background: none; padding: 0; width: 20px; height: 24px; display: grid; place-items: center; }
+.jobdot .dot { margin: 0; width: 11px; height: 11px; }
+.diamond { display: inline-block; width: 9px; height: 9px; background: var(--warn); transform: rotate(45deg); margin: 0 7px 0 2px; }
+.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px 10px; align-items: center; margin-top: 12px; }
+.track { display: flex; gap: 2px; height: 26px; align-items: center; border-left: 1px solid var(--axis); }
+.bar { height: 16px; min-width: 2px; }
+.bar:last-child { border-radius: 0 4px 4px 0; }
+.bar:hover, .bar:focus-visible { filter: brightness(1.12); }
+.working { background: var(--s1); } .you { background: var(--s2); } .external { background: var(--s3); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+.lane { position: relative; height: 26px; min-width: 260px; }
+.lane .bar { position: absolute; top: 5px; border-radius: 3px; }
+.detail { padding: 4px 0 14px; }
+.open-row { background: none; border: 0; padding: 0; text-align: left; font-weight: 600; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+#tip { position: fixed; pointer-events: none; z-index: 9; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; font-size: 12px; max-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+#tip b { display: block; font-size: 14px; }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Loading…</p></main>
+<div id="tip" hidden></div>
+<script>
+"use strict";
+// All job text (titles, tickets, results) is untrusted, so it only ever goes
+// through textContent. h() has no way to set HTML.
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style") Object.assign(el.style, v);
+    else el.setAttribute(k === "cls" ? "class" : k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(3)) if (kid != null && kid !== false) el.append(kid);
+  return el;
+};
+const svg = (tag, props = {}, ...kids) => {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? el.addEventListener(k.slice(2), v) : el.setAttribute(k === "cls" ? "class" : k, v);
+  el.append(...kids.flat(3).filter(Boolean));
+  return el;
+};
+const $ = (id) => document.getElementById(id);
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const NONE = "–";
+const secs = (a, b) => Math.max(0, ((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 1000);
+const time = (s) => {
+  if (s == null) return NONE;
+  if (s < 60) return `${Math.round(s)}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+};
+const usd = (n) => (n == null ? NONE : n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
+const count = (n) => (n < 1e4 ? n.toLocaleString("en-US") : n < 1e6 ? `${(n / 1e3).toFixed(1)}K` : `${(n / 1e6).toFixed(1)}M`);
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : NONE);
+const when = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const STATUS = { running: "Running", waiting: "Waiting on something external", awaiting_gate: "Needs your approval", blocked: "Blocked", done: "Done", cancelled: "Cancelled" };
+const STATES = { working: "In progress", you: "Waiting for you", external: "Waiting on CI, review or deploy" };
+const isOpen = (j) => !["done", "cancelled"].includes(j.status);
+const tokens = (u) => u.input + u.cacheWrite + u.cacheRead + u.output;
+const stateTime = (steps, state) => sum(steps.flatMap((s) => s.segments).filter((g) => g.state === state).map((g) => secs(g.start, g.end)));
+// Cost is null when nothing was recorded, so "no data" never reads as "$0".
+const cost = (steps) => {
+  const known = steps.filter((s) => s.usage && s.usage.cost != null);
+  return known.length ? sum(known.map((s) => s.usage.cost)) : null;
+};
+
+const tip = (value, label) => {
+  const show = (e) => {
+    const t = $("tip");
+    t.replaceChildren(h("b", {}, value), label);
+    t.hidden = false;
+    const r = e.target.getBoundingClientRect();
+    const x = e.clientX || r.left, y = e.clientY || r.bottom;
+    t.style.left = `${Math.min(x + 12, innerWidth - t.offsetWidth - 8)}px`;
+    t.style.top = `${Math.min(y + 14, innerHeight - t.offsetHeight - 8)}px`;
+  };
+  const hide = () => { $("tip").hidden = true; };
+  return { onpointermove: show, onfocus: show, onpointerleave: hide, onblur: hide, tabindex: 0, role: "img", "aria-label": `${label}: ${value}` };
+};
+const table = (heads, rows, empty) => rows.length
+  ? h("div", { cls: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, heads.map((x) => h("th", { cls: x.startsWith("#") && "num", scope: "col" }, x.replace("#", ""))))),
+      h("tbody", {}, rows)))
+  : h("p", { cls: "muted" }, empty);
+const td = (...kids) => h("td", {}, kids);
+const num = (...kids) => h("td", { cls: "num" }, kids);
+const status = (s) => h("span", { cls: "status" }, h("span", { cls: `dot ${s}` }), STATUS[s] || s);
+const copy = (cmd) => h("button", { title: `Copy: ${cmd}`, onclick: async (e) => {
+  const b = e.currentTarget, old = b.textContent;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    b.textContent = "Copied";
+  } catch {
+    b.textContent = "Couldn't copy; select it from the title";
+  }
+  setTimeout(() => b.replaceChildren(h("code", {}, old)), 1500);
+} }, h("code", {}, cmd));
+const link = (url) => /^https:\/\//.test(url) ? h("a", { href: url, target: "_blank", rel: "noreferrer" }, `#${url.split("/").pop()}`) : url;
+
+let data = null, raw = "";
+const ui = { range: "all", show: "all", open: new Set() };
+
+function needsYou(jobs) {
+  const list = jobs.filter((j) => ["awaiting_gate", "blocked"].includes(j.status));
+  if (!list.length) return null;
+  return [h("h2", {}, `Needs you (${list.length})`), list.map((j) => {
+    const last = j.steps[j.steps.length - 1];
+    const g = j.gate;
+    const cmds = g
+      ? g.choices.map((c) => c === "reject" ? `/factory reject ${j.id} <what to change>`
+          : `/factory approve ${j.id}${g.choices.length > 2 ? ` ${c}` : ""}`)
+      : [`/factory retry ${j.id} <your answer>`];
+    return h("div", { cls: `card need ${j.status}` },
+      h("div", { cls: "row between" }, h("h3", {}, `${j.id}: ${j.title}`),
+        h("span", { cls: "muted small" }, `${g ? g.name.replaceAll("_", " ") : "blocked"} · waiting ${time(secs(last.segments[last.segments.length - 1].start))}`)),
+      h("p", {}, g ? g.prompt : j.blocked),
+      last.text && h("details", { "data-key": `need-${j.id}` }, h("summary", {}, `Read ${last.step}`), h("pre", {}, last.text)),
+      h("div", { cls: "row", style: { marginTop: "10px" } }, cmds.map(copy)));
+  })];
+}
+
+function tiles(jobs) {
+  const steps = jobs.flatMap((j) => j.steps), done = jobs.filter((j) => j.status === "done");
+  const total = cost(steps), checks = steps.filter((s) => s.passed != null && data.stages.some((x) => x.name === s.stage && x.to.some((e) => e.rework)));
+  const first = checks.filter((s) => s.step.endsWith(".1"));
+  const waits = jobs.flatMap((j) => j.approvals).filter((a) => a.opened).map((a) => secs(a.opened, a.at));
+  const doneCosts = done.map((j) => cost(j.steps)).filter((c) => c != null);
+  const tile = (label, value, note) => h("div", { cls: "card tile" }, h("span", { cls: "muted" }, label), h("b", {}, value), h("span", { cls: "muted small" }, note));
+  return h("div", { cls: "grid tiles" },
+    tile("Jobs", String(jobs.length), `${jobs.filter(isOpen).length} open, ${done.length} done`),
+    tile("Typical time to finish", time(median(done.map((j) => secs(j.created, j.ended)))), "median, request to done"),
+    tile("Passed first time", pct(first.filter((s) => s.passed).length, first.length), `${first.length} first checks`),
+    tile("Sent back", String(checks.filter((s) => !s.passed).length), "times, by any check"),
+    tile("Waiting for your decision", time(median(waits)), `median of ${waits.length} decisions`),
+    tile("Worker cost", usd(total), doneCosts.length ? `${usd(median(doneCosts))} median per finished job` : "estimate at API list prices"));
+}
+
+const words = (t) => t.replaceAll("_", " ");
+// Gate decisions are "gate.choice"; everything else is a worker's verdict.
+const eventText = (e) => e.events.map((v) => (v.includes(".") ? `you: ${words(v.split(".").pop())}` : words(v))).join(" / ");
+
+// Turn the workflow into columns. An edge back to a stage we are still inside
+// is a loop; ignoring loops leaves a DAG, and each stage's column is its
+// longest path from the start.
+function layout() {
+  const by = Object.fromEntries(data.stages.map((s) => [s.name, s])), edges = [], state = {}, order = [];
+  const visit = (n) => {
+    state[n] = 1;
+    for (const e of by[n]?.to || []) {
+      const back = state[e.stage] === 1;
+      edges.push({ ...e, from: n, back });
+      if (!back && !state[e.stage]) visit(e.stage);
+    }
+    state[n] = 2;
+    order.unshift(n);
+  };
+  visit(data.start);
+  data.stages.forEach((s) => state[s.name] || visit(s.name));
+  const col = Object.fromEntries(order.map((n) => [n, 0]));
+  for (const n of order) for (const e of edges) if (e.from === n && !e.back) col[e.stage] = Math.max(col[e.stage], col[n] + 1);
+  // The first branch listed stays on the main line; others stack above it.
+  const row = {}, used = {};
+  const rank = [...new Set([data.start, ...edges.filter((e) => !e.back).map((e) => e.stage), ...order])];
+  for (const n of rank) { row[n] = used[col[n]] || 0; used[col[n]] = row[n] + 1; }
+  return { by, edges, order, col, row, cols: Math.max(...Object.values(col)) + 1, rows: Math.max(...Object.values(used)) };
+}
+
+// Give each loop its own track; loops that don't overlap share one.
+function tracks(list) {
+  const taken = [];
+  for (const e of [...list].sort((a, b) => Math.abs(a.x1 - a.x2) - Math.abs(b.x1 - b.x2))) {
+    const lo = Math.min(e.x1, e.x2) - 8, hi = Math.max(e.x1, e.x2) + 8;
+    let t = 0;
+    while ((taken[t] || []).some(([a, b]) => lo < b && hi > a)) t++;
+    (taken[t] ||= []).push([lo, hi]);
+    e.track = t;
+  }
+  return taken.length;
+}
+
+function flow(jobs) {
+  const g = layout(), W = 98, H = 72, ROW = 100, TRACK = 23;
+  const room = Math.min(document.documentElement.clientWidth, 1200) - 40 - 34; // page and card padding
+  const gap = Math.max(21, g.cols > 1 ? Math.min(90, (room - g.cols * W) / (g.cols - 1)) : 0);
+  const width = g.cols * W + (g.cols - 1) * gap;
+  const x = (n) => g.col[n] * (W + gap), loops = [], over = [], under = [], forward = [];
+  for (const e of g.edges) {
+    if (e.from === e.stage) loops.push(e);
+    else if (!e.back && g.col[e.stage] - g.col[e.from] === 1) forward.push(e);
+    else (g.row[e.from] || g.row[e.stage] || !e.back ? over : under).push(e);
+  }
+  // Arrivals share one point per stage; departures spread out so they stay apart.
+  for (const list of [over, under]) {
+    const left = {};
+    for (const e of list) {
+      const i = (left[e.from] = (left[e.from] || 0) + 1);
+      e.x1 = x(e.from) + W - 8 - 14 * i;
+      e.x2 = x(e.stage) + 22;
+    }
+  }
+  const overTracks = tracks(over), underTracks = tracks(under);
+  const head = overTracks * TRACK + (loops.length || overTracks ? 34 : 4);
+  const y = (n) => head + (g.rows - 1 - g.row[n]) * ROW;
+  const base = head + (g.rows - 1) * ROW + H, height = base + (underTracks ? underTracks * TRACK + 14 : 4);
+
+  const link = (e, path, tipX, tipY, dir, label) => svg("g", { cls: "link" },
+    svg("path", { cls: `edge ${e.back ? "back" : ""}`, d: path }),
+    svg("path", { cls: "arrow", d: { right: `M${tipX} ${tipY}l-7 -4v8z`, up: `M${tipX} ${tipY}l-4 7h8z`, down: `M${tipX} ${tipY}l-4 -7h8z` }[dir] }),
+    svg("path", { cls: "hit", d: path, ...tip(eventText(e), `${words(e.from)} → ${words(e.stage)}`) }),
+    label && svg("text", { cls: "elabel", x: label[0], y: label[1] }, eventText(e)));
+  const gated = (e) => e.events.some((v) => v.includes("."));
+  const diamond = (cx, cy) => svg("path", { cls: "gate", d: `M${cx} ${cy - 8}l8 8l-8 8l-8 -8z` });
+
+  const drawn = [
+    under.map((e) => {
+      const d = base + 14 + e.track * TRACK;
+      return link(e, `M${e.x1} ${base}V${d - 6}q0 6 -6 6H${e.x2 + 6}q-6 0 -6 -6V${base + 6}`, e.x2, base, "up", [(e.x1 + e.x2) / 2, d + 4]);
+    }),
+    over.map((e) => {
+      const d = 12 + (overTracks - 1 - e.track) * TRACK, s = Math.sign(e.x2 - e.x1);
+      return link(e, `M${e.x1} ${y(e.from)}V${d + 6}q0 -6 ${6 * s} -6H${e.x2 - 6 * s}q${6 * s} 0 ${6 * s} 6V${y(e.stage) - 6}`, e.x2, y(e.stage), "down", [(e.x1 + e.x2) / 2, d + 4]);
+    }),
+    loops.map((e) => {
+      const c = x(e.from) + W / 2, t = y(e.from);
+      return link(e, `M${c + 16} ${t}v-9q0 -6 -6 -6h-20q-6 0 -6 6v3`, c - 16, t, "down", [c, t - 20]);
+    }),
+    forward.map((e) => {
+      const x1 = x(e.from) + W, x2 = x(e.stage), y1 = y(e.from) + H / 2, y2 = y(e.stage) + H / 2, m = (x1 + x2) / 2;
+      return [link(e, `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2 - 6} ${y2}`, x2, y2, "right"), gated(e) && (y1 === y2 ? diamond(x1 + 3, y1) : diamond(m - 2, (y1 + y2) / 2))];
+    }),
+  ];
+  const nodes = g.order.concat(g.order.includes("end") ? [] : ["end"]).filter((n) => n in g.col).map((n) => {
+    const place = { left: `${x(n)}px`, top: `${y(n) + (n === "end" ? 18 : 0)}px`, width: `${W}px`, height: `${n === "end" ? H - 36 : H}px` };
+    if (n === "end") return h("div", { cls: "node end", style: place }, "done");
+    const here = jobs.filter((j) => isOpen(j) && j.stage === n);
+    return h("div", { cls: `node ${here.length ? "busy" : ""}`, style: place },
+      h("strong", { title: words(n) }, words(n)), h("div", { cls: "muted small" }, g.by[n].worker),
+      h("div", { cls: "jobs" }, here.slice(0, 4).map((j) => {
+        const { role, tabindex, ...t } = tip(j.id, `${j.title} (${STATUS[j.status]})`);
+        return h("button", { cls: "jobdot", ...t, onclick: () => openJob(j.id) }, h("span", { cls: `dot ${j.status}` }));
+      }), here.length > 4 && h("span", { cls: "small muted" }, `+${here.length - 4}`)));
+  });
+  const key = (cls, text) => h("span", {}, h("span", { cls }), text);
+  const statuses = [...new Set(jobs.filter(isOpen).map((j) => j.status))];
+  return h("div", { cls: "card" },
+    h("div", { cls: "row small muted", style: { marginBottom: "12px" } }, key("diamond", "Needs your approval"), h("span", {}, "- - Goes back"), statuses.map((s) => key(`dot ${s}`, `Job: ${STATUS[s].toLowerCase()}`))),
+    h("div", { cls: "scroll" }, h("div", { cls: "dag", style: { width: `${width}px`, height: `${height}px` } }, svg("svg", { width, height }, drawn), nodes)),
+    h("details", { "data-key": "flow-table", style: { marginTop: "10px" } }, h("summary", { cls: "muted small" }, "Show as a table"),
+      table(["Stage", "Worker", "Your approval", "Goes to"], g.order.filter((n) => g.by[n]).map((n) => h("tr", {}, td(words(n)), td(g.by[n].worker),
+        td(g.by[n].gates.map((x) => words(x.name)).join(", ") || NONE),
+        td(g.by[n].to.map((e) => h("div", {}, `${e.stage === "end" ? "done" : words(e.stage)} on ${eventText(e)}`))))), "")));
+}
+
+function openJob(id) {
+  ui.open.add(id);
+  render();
+  document.getElementById(`job-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function jobDetail(j) {
+  const start = Date.parse(j.created), end = j.ended ? Date.parse(j.ended) : Date.now(), span = Math.max(1, end - start);
+  const rows = j.steps.map((s) => h("tr", {},
+    td(s.step, s.redo && h("div", { cls: "muted small" }, "redo")),
+    td(s.worker, s.usage && h("div", { cls: "muted small" }, s.usage.model)),
+    td(s.verdict ? `${s.passed ? "✓" : "↩"} ${s.verdict.replaceAll("_", " ")}` : NONE),
+    h("td", { style: { width: "40%" } }, h("div", { cls: "lane" }, s.segments.map((g) => {
+      const a = Date.parse(g.start), b = g.end ? Date.parse(g.end) : Date.now();
+      return h("div", { cls: `bar ${g.state}`, style: { left: `${(100 * (a - start)) / span}%`, width: `${(100 * (b - a)) / span}%` }, ...tip(time((b - a) / 1000), `${s.step}: ${STATES[g.state]}`) });
+    }))),
+    num(time(sum(s.segments.map((g) => secs(g.start, g.end))))),
+    num(s.usage ? count(tokens(s.usage)) : NONE), num(usd(s.usage?.cost)),
+    td(s.artifact && (s.text ? h("details", { "data-key": `${j.id}-${s.step}` }, h("summary", {}, "Result"), h("pre", {}, s.text))
+      : h("a", { href: `file://${encodeURI(s.artifact)}` }, "Result")))));
+  return h("div", { cls: "detail" },
+    h("p", { cls: "muted small" }, `Branch ${j.branch} · from ${j.source} · started ${when(j.created)}${j.note ? ` · ${j.note}` : ""}`),
+    legend(),
+    table(["Step", "Worker", "Outcome", "Timeline", "#Time", "#Tokens", "#Cost", ""], rows, "No steps yet."),
+    j.messages.length > 0 && [h("h3", { style: { marginTop: "12px" } }, "What you told it"), h("ul", {}, j.messages.map((m) => h("li", {}, `${m.step}: ${m.text}`)))],
+    j.request && h("details", { "data-key": `req-${j.id}` }, h("summary", {}, "Original request"), h("pre", {}, j.request)));
+}
+
+function jobsTable(jobs) {
+  const rows = [...jobs].reverse().flatMap((j) => {
+    const open = ui.open.has(j.id);
+    const row = h("tr", { id: `job-${j.id}` },
+      td(h("button", { cls: "open-row", "aria-expanded": String(open), onclick: () => { open ? ui.open.delete(j.id) : ui.open.add(j.id); render(); } }, j.id), h("div", {}, j.title)),
+      td(status(j.status)), td(j.stage ? j.stage.replaceAll("_", " ") : NONE),
+      num(String(j.steps.filter((s) => s.redo).length)), num(time(secs(j.created, j.ended))), num(usd(cost(j.steps))),
+      td(j.prs.map((u, i) => [i > 0 && ", ", link(u)])));
+    return open ? [row, h("tr", {}, h("td", { colspan: 7 }, jobDetail(j)))] : [row];
+  });
+  return table(["Job", "Status", "Stage", "#Redone steps", "#Time", "#Cost", "PR"], rows, "No jobs match. Start one with /factory <what you want>.");
+}
+
+const legend = () => h("div", { cls: "row small muted" }, Object.entries(STATES).map(([k, v]) => h("span", {}, h("span", { cls: `key ${k}` }), v)));
+
+function stageStats(jobs) {
+  const steps = jobs.flatMap((j) => j.steps), names = [...new Set([...data.stages.map((s) => s.name), ...steps.map((s) => s.stage)])];
+  return names.map((name) => {
+    const mine = steps.filter((s) => s.stage === name);
+    return { name: name.replaceAll("_", " "), steps: mine.length, judged: mine.filter((s) => s.passed != null).length, passed: mine.filter((s) => s.passed).length,
+      working: stateTime(mine, "working"), you: stateTime(mine, "you"), external: stateTime(mine, "external"), cost: cost(mine) };
+  }).filter((s) => s.steps);
+}
+
+function charts(stats) {
+  const maxT = Math.max(1, ...stats.map((s) => s.working + s.you + s.external));
+  const priced = stats.filter((s) => s.cost != null), maxC = Math.max(1e-9, ...priced.map((s) => s.cost));
+  const bars = (rows) => h("div", { cls: "bars" }, rows);
+  return h("div", { cls: "grid charts" },
+    h("figure", { cls: "card", style: { margin: 0 } }, h("h3", {}, "Where the time goes"), h("p", { cls: "muted small" }, "Total elapsed time in each stage"), legend(),
+      bars(stats.flatMap((s) => [h("span", {}, s.name),
+        h("div", { cls: "track" }, Object.keys(STATES).filter((k) => s[k] > 0).map((k) => h("div", { cls: `bar ${k}`, style: { width: `${(100 * s[k]) / maxT}%` }, ...tip(time(s[k]), `${s.name}: ${STATES[k]}`) }))),
+        h("span", { cls: "num" }, time(s.working + s.you + s.external))]))),
+    h("figure", { cls: "card", style: { margin: 0 } }, h("h3", {}, "Where the money goes"), h("p", { cls: "muted small" }, "Worker cost in each stage, estimated at API list prices"),
+      priced.length ? bars(priced.flatMap((s) => [h("span", {}, s.name),
+        h("div", { cls: "track" }, h("div", { cls: "bar working", style: { width: `${(100 * s.cost) / maxC}%` }, ...tip(usd(s.cost), `${s.name}, ${s.steps} steps`) })),
+        h("span", { cls: "num" }, usd(s.cost))])) : h("p", { cls: "muted", style: { marginTop: "12px" } }, "No cost recorded yet.")));
+}
+
+function workersTable(jobs) {
+  const steps = jobs.flatMap((j) => j.steps.map((s) => ({ ...s, active: isOpen(j) && j.status === "running" && j.step === s.step })));
+  const rows = data.workers.flatMap((w) => {
+    const mine = steps.filter((s) => s.worker === w.name), models = [...new Set(mine.map((s) => s.usage?.model || null))];
+    if (models.length > 1 && models.includes(null)) models.splice(models.indexOf(null), 1);
+    return (models.length ? models : [null]).map((m, i) => {
+      const set = mine.filter((s) => (s.usage?.model || null) === m || (i === 0 && !s.usage?.model));
+      const used = set.filter((s) => s.usage);
+      const c = cost(set);
+      return h("tr", {}, td(i === 0 && [h("strong", {}, w.name), h("div", { cls: "muted small" }, w.description)]),
+        h("td", { cls: "nowrap" }, m || w.model || "same as session"), td(w.stages.map((s) => s.replaceAll("_", " ")).join(", ")),
+        num(String(set.filter((s) => s.active).length)), num(String(set.length)), num(pct(set.filter((s) => s.redo).length, set.length)),
+        num(time(median(used.map((s) => s.usage.seconds)))), num(used.length ? count(Math.round(sum(used.map((s) => tokens(s.usage))) / used.length)) : NONE),
+        num(c == null ? NONE : usd(c / used.filter((s) => s.usage.cost != null).length)), num(usd(c)));
+    });
+  });
+  return table(["Worker", "Model", "Stages", "#Active", "#Steps", "#Redo rate", "#Median run", "#Tokens / step", "#Cost / step", "#Total cost"], rows, "No workers defined.");
+}
+
+function render() {
+  if (!data) return;
+  const keep = new Set([...document.querySelectorAll("details[open][data-key]")].map((d) => d.dataset.key));
+  const focus = document.activeElement?.id, y = scrollY;
+  const since = ui.range === "all" ? 0 : Date.now() - Number(ui.range) * 864e5;
+  const jobs = data.jobs.filter((j) => Date.parse(j.created) >= since && (ui.show === "all" || (ui.show === "open") === isOpen(j)));
+  const stats = stageStats(jobs);
+  const decisions = jobs.flatMap((j) => j.approvals.map((a) => ({ ...a, job: j.id }))).sort((a, b) => b.at.localeCompare(a.at));
+  const select = (id, label, opts) => h("label", { cls: "row" }, h("span", { cls: "muted" }, label),
+    h("select", { id, onchange: (e) => { ui[id] = e.target.value; render(); } }, opts.map(([v, t]) => h("option", { value: v, selected: ui[id] === v }, t))));
+  document.title = `${data.name} factory`;
+  $("app").replaceChildren(...[
+    h("div", { cls: "row between" }, h("div", {}, h("h1", {}, `${data.name} factory`), h("p", { cls: "muted" }, data.root)),
+      h("span", { cls: "muted small" }, `Last change ${when(data.generated)}. This page updates itself.`)),
+    needsYou(data.jobs),
+    h("div", { cls: "row", style: { margin: "24px 0 12px" } },
+      select("range", "Started in", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "All time"]]),
+      select("show", "Jobs", [["all", "All"], ["open", "Open"], ["closed", "Finished"]])),
+    tiles(jobs),
+    h("h2", {}, "Workflow"), flow(jobs),
+    h("h2", {}, "Jobs"), h("div", { cls: "card" }, jobsTable(jobs)),
+    stats.length > 0 && [h("h2", {}, "Stages"), charts(stats),
+      h("div", { cls: "card", style: { marginTop: "12px" } }, table(["Stage", "#Steps", "#Passed", "#In progress", "#Waiting for you", "#External wait", "#Cost"],
+        stats.map((s) => h("tr", {}, td(s.name), num(String(s.steps)), num(pct(s.passed, s.judged)), num(time(s.working || null)), num(time(s.you || null)), num(time(s.external || null)), num(usd(s.cost)))), ""))],
+    h("h2", {}, "Workers"), h("div", { cls: "card" }, workersTable(jobs),
+      h("p", { cls: "muted small", style: { marginTop: "8px" } }, "Redo rate is the share of a worker's steps that repeated work a later check sent back. These figures come from real jobs of different difficulty, so they are not a fair benchmark between models.")),
+    h("h2", {}, "Decisions"), h("div", { cls: "card" }, table(["When", "Job", "Gate", "Decision", "#You took", "Message"],
+      decisions.map((a) => h("tr", {}, td(when(a.at)), td(a.job), td(a.gate.replaceAll("_", " ")), td(a.choice.replaceAll("_", " ")), num(a.opened ? time(secs(a.opened, a.at)) : NONE), td(a.message || ""))), "No approvals or rejections yet.")),
+    data.automations.length > 0 && [h("h2", {}, "Automations"), h("div", { cls: "card" }, table(["Name", "Defined trigger", "#Jobs started", "Run now"],
+      data.automations.map((a) => h("tr", {}, td(a.title || a.name), td(a.triggers.join(", "), h("div", { cls: "muted small" }, "not active; runs by hand only")),
+        num(String(jobs.filter((j) => j.source === `automation:${a.name}`).length)), td(copy(`/factory run ${a.name}`)))), ""))],
+    h("p", { cls: "muted small", style: { marginTop: "32px" } },
+      `Costs cover worker subagents only, not the ${data.foreman}'s own session. They are estimates at API list prices from ${data.prices.asOf}; on a subscription plan you are not billed this way. Time counts the clock, including while no session was open.`),
+  ].flat(3).filter(Boolean));
+  document.querySelectorAll("details[data-key]").forEach((d) => { d.open = keep.has(d.dataset.key); });
+  if (focus) document.getElementById(focus)?.focus();
+  scrollTo(0, y);
+}
+
+// file:// pages can't fetch(), but they can load a script, so data.js calls this.
+window.receiveFactory = (d) => {
+  const next = JSON.stringify(d);
+  if (next === raw) return;
+  raw = next;
+  data = d;
+  render();
+};
+function load() {
+  const s = document.createElement("script");
+  s.src = `data.js?t=${Date.now()}`;
+  s.onload = s.onerror = () => s.remove();
+  document.head.append(s);
+}
+load();
+setInterval(load, 5000);
+let resizing;
+addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(render, 150); });
+setInterval(render, 60000); // keeps running timers current
+</script>
+</body>
+</html>

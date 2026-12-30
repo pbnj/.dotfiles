@@ -1,0 +1,199 @@
+# Software factory definition, in Open Factory Spec v0.2.0 format.
+# https://github.com/warpdotdev/open-factory-spec
+#
+# x-factory fields are read by the /factory skill. Transitions follow
+# x-factory.events exactly; the `when` text explains them to people and agents.
+# Check changes with `/factory doctor`. Open jobs keep the workflow they started
+# with; new jobs use this file.
+schemaVersion: "0.2.0"
+name: __NAME__
+description: Takes a request or ticket from spec to healthy deployment.
+
+repositories:
+  - owner: __OWNER__
+    name: __REPO__
+
+workerDefaults:
+  # An empty model means "same model as the session". Set `model` in a worker's
+  # frontmatter to override it, e.g. harness: { model: claude-sonnet-5-6 }.
+  harness:
+    type: claude-code
+    model: ""
+
+x-factory:
+  baseBranch: __BASE__
+  branchPrefix: factory/
+  # How many times one stage may send work back before the job stops for you.
+  maxRework: 3
+  # Shown to every worker, e.g. setup, test, lint, run.
+  commands: {}
+  merge:
+    method: squash
+    # github_review: a person with write access approved the PR's current commit.
+    # gate: you approve with /factory approve (needs a merge_approval gate).
+    approval: github_review
+    ignoreChecks: []
+    allowNoChecks: false
+
+blueprint:
+  worker: foreman
+  start:
+    to: spec
+  stages:
+    spec:
+      worker: planner
+      outputs: The spec, following the structure in the stage instructions.
+      prompt:
+        file: stages/spec.md
+      x-factory:
+        readOnly: true
+      gates:
+        spec_approval:
+          prompt: Is this the right change, and is the plan sound?
+          outputs:
+            "'approve' to start building, or 'reject' with what to change."
+          x-factory:
+            opensOn: [ready]
+      to:
+        - stage: implement
+          when: The user approved the spec.
+          x-factory: { events: [spec_approval.approve] }
+        - stage: spec
+          when: The user rejected the spec with feedback.
+          x-factory: { events: [spec_approval.reject] }
+
+    implement:
+      worker: implementer
+      inputs: The approved spec, plus any findings that sent the work back.
+      outputs:
+        What changed, how it was tested (with output), and any departure from
+        the spec.
+      prompt:
+        file: stages/implement.md
+      x-factory:
+        commits: true
+      to:
+        - stage: review
+          when: The change is complete, tested and committed.
+          x-factory: { events: [done] }
+
+    review:
+      worker: reviewer
+      inputs: The approved spec and the diff against the base commit.
+      outputs:
+        Findings with file, line, impact and severity, or a statement of what
+        was checked.
+      prompt:
+        file: stages/review.md
+      x-factory:
+        readOnly: true
+      to:
+        - stage: verify
+          when: There are no blocking findings.
+          x-factory: { events: [pass] }
+        - stage: implement
+          when: At least one finding must be fixed before shipping.
+          x-factory: { events: [changes_requested], rework: true }
+
+    verify:
+      worker: verifier
+      inputs: The acceptance criteria in the approved spec.
+      outputs:
+        Each acceptance criterion with the command or action used and what
+        happened.
+      prompt:
+        file: stages/verify.md
+      x-factory:
+        readOnly: true
+      to:
+        - stage: pr
+          when: Every acceptance criterion was observed working.
+          x-factory: { events: [pass] }
+        - stage: implement
+          when: A criterion failed or an existing behavior broke.
+          x-factory: { events: [fail], rework: true }
+
+    pr:
+      worker: foreman
+      outputs: The PR URL.
+      prompt:
+        file: stages/pr.md
+      x-factory:
+        action: open_pr
+        requires: [review, verify]
+      to:
+        - stage: babysit
+          when: The branch is pushed and the PR is open.
+          x-factory: { events: [opened] }
+
+    babysit:
+      worker: foreman
+      outputs: The PR state and what, if anything, needs fixing.
+      prompt:
+        file: stages/babysit.md
+      to:
+        - stage: merge
+          when: Checks pass and the current commit is approved.
+          x-factory: { events: [ready] }
+        - stage: implement
+          when: A failing check, conflict or review comment needs a code change.
+          x-factory: { events: [needs_fix], rework: true }
+
+    merge:
+      worker: foreman
+      outputs: The merge commit.
+      prompt:
+        file: stages/merge.md
+      x-factory:
+        action: merge
+      to:
+        - stage: verify_deploy
+          when: The PR was merged.
+          x-factory: { events: [merged] }
+        - stage: babysit
+          when: The PR stopped being mergeable.
+          x-factory: { events: [not_ready] }
+
+    verify_deploy:
+      worker: foreman
+      outputs:
+        The deployed version, each health check with its result, and how long it
+        was watched.
+      prompt:
+        file: stages/verify_deploy.md
+      gates:
+        remediation:
+          prompt:
+            The deployment looks unhealthy. Revert the change or fix forward?
+          outputs:
+            "'revert', 'fix_forward', or 'reject' with why the evidence is wrong
+            and what to recheck."
+          x-factory:
+            opensOn: [unhealthy]
+            choices: [revert, fix_forward, reject]
+      to:
+        - stage: end
+          when: The change is deployed and healthy.
+          x-factory: { events: [healthy] }
+        - stage: revert
+          when: The user chose to revert.
+          x-factory: { events: [remediation.revert], freshBranch: true }
+        - stage: implement
+          when: The user chose to fix forward.
+          x-factory: { events: [remediation.fix_forward], freshBranch: true }
+        - stage: verify_deploy
+          when: The user disputes the evidence.
+          x-factory: { events: [remediation.reject] }
+
+    revert:
+      worker: implementer
+      inputs: The merge commit to undo and the evidence that it is unhealthy.
+      outputs: What was reverted, and anything a revert cannot undo.
+      prompt:
+        file: stages/revert.md
+      x-factory:
+        commits: true
+      to:
+        - stage: review
+          when: The revert is committed.
+          x-factory: { events: [done] }
