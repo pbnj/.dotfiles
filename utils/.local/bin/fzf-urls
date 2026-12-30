@@ -2,18 +2,17 @@
 
 # Author: Peter Benjamin
 # Description: Pick URL(s) from a tmux pane's or a Rex block's scrollback with
-#              fzf and open them. Newest first. Without a flag, ENTER opens
-#              each in a split beside the pane or block, in a terminal viewer:
-#              a Linear issue with `linear issue view`, a GitHub PR or issue
-#              with `gh pr view` / `gh issue view` (its checks tab with
-#              `gh pr checks`), a repo with `gh repo view`,
-#              a Jira issue or a Confluence page with `twg` (Atlassian's
-#              Teamwork Graph CLI, rendered as Markdown with bat); any other
-#              URL opens in terminal-browser in a split (tmux: the browser).
-#              Every URL on CTRL-B opens in the browser. With --url, --repo,
-#              --pr or --checks, ENTER opens terminal-browser (tmux: the
-#              browser). With --terminal-browser, ENTER (flag or not) opens
-#              each in terminal-browser in a split.
+#              fzf and open them. Newest first. ENTER opens each in
+#              terminal-browser in a split beside the pane or block. CTRL-V
+#              views each in a split with a terminal viewer instead: a Linear
+#              issue with `linear issue view`, a GitHub PR or issue with
+#              `gh pr view` / `gh issue view` (its checks tab with
+#              `gh pr checks`), a repo with `gh repo view`, a Jira issue or a
+#              Confluence page with `twg` (Atlassian's Teamwork Graph CLI,
+#              rendered as Markdown with bat); a URL without a viewer still
+#              opens in terminal-browser. CTRL-B opens in the browser. With
+#              --view, ENTER views as CTRL-V does. Without terminal-browser
+#              installed, ENTER uses the viewer, else the browser.
 #              The preview pane shows the highlighted URL with the same
 #              viewer (a PR or issue without its comments); CTRL-/ toggles it.
 #              Linear issue IDs (ENG-123) are listed too, as their issue URL,
@@ -33,14 +32,14 @@
 #              so only what they currently show is visible.
 #              In tmux, the pane's (else its window's) @url option, if set, is
 #              listed first.
-# Dependencies: brew install fzf jq; the linear CLI, logged in (optional:
+# Dependencies: brew install fzf jq; terminal-browser (optional); the linear CLI, logged in (optional:
 #               without it only URLs are listed); twg, logged in, to view
 #               Jira and Confluence (optional: without it they open in the
 #               browser); bat (optional) to color Markdown
-# Usage: fzf-urls [--terminal-browser]
+# Usage: fzf-urls [--view]
 #                 [--url|--linear|--jira|--confluence|--repo|--pr|--checks]
 #                 [PANE|BLOCK]
-#        fzf-urls --open-split PANE|BLOCK URL... (ENTER without a flag)
+#        fzf-urls --open-split PANE|BLOCK URL... (ENTER and CTRL-V)
 #        fzf-urls --preview URL (fzf's preview)
 #        fzf-urls --view-jira KEY [--comments] | --view-confluence URL|ID
 #        (the Jira and Confluence viewers)
@@ -57,8 +56,7 @@
 #        --pr      GitHub PRs, from PR URLs and references (a reference to an
 #                  issue opens the issue: GitHub redirects /pull/N to it)
 #        --checks  the checks tab of those PRs
-#        With --linear, --jira or --confluence, ENTER (and a single match)
-#        views in a split as without a flag, and CTRL-B opens the browser.
+#        A single match opens as ENTER does.
 #        tmux: bind with run-shell -b, passing '#{pane_id}'; the picker opens
 #        in a tmux popup.
 #        Rex: bind to a floating layer, passing the block that was focused, so
@@ -113,23 +111,25 @@ viewer() {
   return 0
 }
 
-# open_split <url...>: open each URL in a split beside the target, viewed with
-# viewer(): in a Rex block, a best-fit split (rex-best-fit: along its longer
-# side); in tmux, to the right. A URL without a viewer opens in the browser.
+# open_split <url...>: open each URL in a split beside the target: in a Rex
+# block, a best-fit split (rex-best-fit: along its longer side); in tmux, to the
+# right. It opens in terminal-browser, or with FZF_URLS_VIEW set in viewer()'s
+# terminal viewer; each is the other's fallback, and the browser is the last.
 open_split() {
-  local url dir=right shell
+  local url dir=right shell browser
   shell="$(command -v bash)"
   if [[ "${target}" == block:* ]]; then
     dir="$(rex-best-fit "${target}" 2>/dev/null)" || dir=right
   fi
   for url in "$@"; do
-    # In Rex, a URL without a viewer opens in terminal-browser too.
-    if [[ -z "${FZF_URLS_TERMINAL_BROWSER:-}" ]] && viewer "${url}"; then
+    browser=""
+    command -v terminal-browser >/dev/null && browser=1
+    if [[ -n "${FZF_URLS_VIEW:-}" || -z "${browser}" ]] && viewer "${url}"; then
       # Keep the output on screen until a key is pressed; the block scrolls
       # it, so no pager.
       view_script="export GH_PAGER=cat PAGER=cat; ${view_script}
         ((\$? == 130)) || read -rsn1 -p 'Press any key to close'"
-    elif [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" || "${target}" == block:* ]]; then
+    elif [[ -n "${browser}" ]]; then
       # The pane closes with the browser, unless it fails to start.
       # shellcheck disable=SC2016 # $1 expands in the split's bash
       view_script='rex-terminal-browser open "$1" || read -rsn1 -p "Press any key to close"'
@@ -263,8 +263,8 @@ if [[ "${1:-}" == "--open-split" ]]; then
 fi
 
 # Exported, so --open-split, run by fzf, sees it.
-if [[ "${1:-}" == "--terminal-browser" ]]; then
-  export FZF_URLS_TERMINAL_BROWSER=1
+if [[ "${1:-}" == "--view" ]]; then
+  export FZF_URLS_VIEW=1
   shift
 fi
 
@@ -466,29 +466,12 @@ checks) prompt='PR checks> ' ;;
 *) prompt='URL(s)> ' ;;
 esac
 
-# In Rex, these flags' ENTER opens terminal-browser rather than the browser.
-case "${target}:${only}" in
-block:*:url | block:*:repo | block:*:pr | block:*:checks)
-  export FZF_URLS_TERMINAL_BROWSER=1
-  ;;
-esac
-
-# With a flag, a list of one opens it straight away. The list loads after fzf
-# starts (start:reload), which --select-1 doesn't see, so check on load.
-# Without a flag, and with one of the issue and page flags, ENTER views in a
-# split and CTRL-B opens the browser.
-enter="become:open {+1}"
-header='<TAB>: select  <ENTER>: open  <CTRL-/>: preview'
-case "${only}" in
-"" | linear | jira | confluence)
-  enter="become:'$0' --open-split '${target}' {+1}"
-  header='<TAB>: select  <ENTER>: view in split  <CTRL-B>: browser  <CTRL-/>: preview'
-  ;;
-esac
-if [[ -n "${FZF_URLS_TERMINAL_BROWSER:-}" ]]; then
-  enter="become:'$0' --open-split '${target}' {+1}"
-  header='<TAB>: select  <ENTER>: terminal browser  <CTRL-B>: browser  <CTRL-/>: preview'
-fi
+# ENTER and CTRL-V both run --open-split; CTRL-V sets FZF_URLS_VIEW for it.
+enter="become:'$0' --open-split '${target}' {+1}"
+view="become:FZF_URLS_VIEW=1 '$0' --open-split '${target}' {+1}"
+header='<TAB>: select  <ENTER>: terminal browser  <CTRL-V>: CLI view  <CTRL-B>: browser  <CTRL-/>: preview'
+[[ -n "${FZF_URLS_VIEW:-}" ]] &&
+  header='<TAB>: select  <ENTER>: CLI view  <CTRL-B>: browser  <CTRL-/>: preview'
 
 single=()
 [[ -n "${only}" ]] &&
@@ -497,6 +480,7 @@ single=()
 fzf \
   --bind "start:reload:'$0' ${only:+--${only}} '${target}' --list" \
   --bind "enter:${enter}" \
+  --bind "ctrl-v:${view}" \
   --bind "ctrl-b:become:open {+1}" \
   --preview "'$0' --preview {1}" \
   --preview-window 'right,55%,wrap,<100(down,60%,wrap)' \

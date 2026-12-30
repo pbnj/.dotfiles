@@ -164,10 +164,9 @@ rex.bind("ctrl+b>s", grep_scrollback)
 rex.bind("ctrl+b>ctrl+s", grep_scrollback)
 
 -- ctrl+b u: pick URL(s) from the focused block's scrollback with fzf in a
--- floating layer, and view each in a best-fit split of that block: Linear issues
--- with linear issue view, GitHub PRs, issues and repos with gh, Jira issues and
--- Confluence pages with twg; a URL with no viewer opens in terminal-browser, CTRL-B opens the browser,
--- and CTRL-/ toggles a preview (see utils/.local/bin/fzf-urls). The layer's
+-- floating layer, and open each in terminal-browser in a best-fit split of that
+-- block; CTRL-V views it with its CLI (linear, gh, twg) instead, CTRL-B opens
+-- the browser, and CTRL-/ toggles a preview (see utils/.local/bin/fzf-urls). The layer's
 -- own block is a new one, so the focused block is passed as an argument.
 -- ctrl+b ctrl+u works too, for when ctrl is still held. An optional flag
 -- narrows the list (e.g. "--pr", for GitHub: Open PR in Browser below);
@@ -799,9 +798,9 @@ rex.action({
 -- ctrl+b v …: view an issue or page from the focused block's scrollback in a
 -- best-fit split of it, picked with fzf-urls and a flag (see pick_urls): a
 -- single match opens without the picker, and CTRL-B opens the browser instead.
---   l  a Linear issue, from issue URLs and IDs (fzf-urls --linear)
---   j  a Jira issue, from browse URLs and issue keys (fzf-urls --jira)
---   c  a Confluence page or blog post (fzf-urls --confluence)
+--   l  a Linear issue, from issue URLs and IDs (fzf-urls --view --linear)
+--   j  a Jira issue, from browse URLs and issue keys (fzf-urls --view --jira)
+--   c  a Confluence page or blog post (fzf-urls --view --confluence)
 for _, a in ipairs({
   {
     key = "l",
@@ -809,7 +808,7 @@ for _, a in ipairs({
     title = "Linear: View Task in Split Pane",
     category = "Linear",
     keywords = "linear ticket task bug issue show read scrollback url",
-    flag = "--linear",
+    flag = "--view --linear",
   },
   {
     key = "j",
@@ -817,7 +816,7 @@ for _, a in ipairs({
     title = "View Jira Issue in Split Pane",
     category = "Atlassian",
     keywords = "jira atlassian twg ticket work item issue show read scrollback url",
-    flag = "--jira",
+    flag = "--view --jira",
   },
   {
     key = "c",
@@ -825,7 +824,7 @@ for _, a in ipairs({
     title = "View Confluence Page in Split Pane",
     category = "Atlassian",
     keywords = "confluence atlassian twg wiki page doc blog show read scrollback url",
-    flag = "--confluence",
+    flag = "--view --confluence",
   },
 }) do
   rex.action({
@@ -944,28 +943,28 @@ for _, a in ipairs({
     title = "Linear: View Task",
     category = "Linear",
     keywords = "linear ticket task bug issue show read scrollback url",
-    run = url_picker("--terminal-browser --linear"),
+    run = url_picker("--linear"),
   },
   {
     name = "gh_terminal_browser_repo",
     title = "GitHub: Open Repo",
     category = "GitHub",
     keywords = "github repository browse",
-    run = url_picker("--terminal-browser --repo"),
+    run = url_picker("--repo"),
   },
   {
     name = "gh_terminal_browser_pr",
     title = "GitHub: Open PR",
     category = "GitHub",
     keywords = "github pull request review",
-    run = url_picker("--terminal-browser --pr"),
+    run = url_picker("--pr"),
   },
   {
     name = "gh_terminal_browser_checks",
     title = "GitHub: Open PR Checks",
     category = "GitHub",
     keywords = "github ci actions build status failing",
-    run = url_picker("--terminal-browser --checks"),
+    run = url_picker("--checks"),
   },
   {
     name = "gh_terminal_browser_file",
