@@ -1,5 +1,4 @@
 [tools]
-betterleaks = "1.9.0"
 hadolint = "2.15.1"
 # luacheck has no mise backend, so luarocks (bundled with mise's lua) installs
 # it into the lua install when mise installs lua.
