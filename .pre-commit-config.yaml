@@ -33,7 +33,11 @@ repos:
       - id: betterleaks
         name: betterleaks
         description: Detect hardcoded secrets using Betterleaks
-        entry: betterleaks git --pre-commit --redact --staged --verbose
+        # betterleaks 2.x dropped the old `git --pre-commit --staged` flags.
+        # Parse the staged patch with its git-diff stdin mode instead.
+        entry:
+          bash -c 'git diff --cached --no-color | betterleaks stdin --git-diff
+          --redact --no-banner'
         language: system
         pass_filenames: false
       - id: banned-words
