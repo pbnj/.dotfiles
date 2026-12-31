@@ -5,6 +5,7 @@
 cask "1password" # password manager
 cask "1password-cli" # password manager
 cask "firefox" # browser
+cask "ghostty" # terminal
 tap "abue-ammar/tinycast"
 cask "abue-ammar/tinycast/tinycast", trusted: true # launcher + hotkeys + clipboard history + hyper key (caps lock)
 tap "stablyai/orca"
