@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+
+# Description: Attach to the only tmux session, pick one with fzf when there
+#              are several, or create the first session. Inside tmux, switch
+#              the current client instead of trying to nest an attach.
+# Dependencies: fzf, tmux
+# Usage: tm
+
+set -euo pipefail
+[[ "${DEBUG:-}" == "true" ]] && set -x
+
+attach_or_switch() {
+  local session="$1"
+
+  if [[ -n "${TMUX:-}" ]]; then
+    tmux switch-client -t "=${session}"
+  else
+    tmux attach-session -t "=${session}"
+  fi
+}
+
+sessions="$(tmux list-sessions -F '#{session_name}' 2>/dev/null || true)"
+
+if [[ -z "${sessions}" ]]; then
+  if [[ -n "${TMUX:-}" ]]; then
+    session="$(tmux new-session -d -P -F '#{session_name}')"
+    tmux switch-client -t "=${session}"
+  else
+    exec tmux new-session
+  fi
+  exit 0
+fi
+
+if [[ "${sessions}" != *$'\n'* ]]; then
+  attach_or_switch "${sessions}"
+  exit 0
+fi
+
+session="$(
+  printf '%s\n' "${sessions}" |
+    fzf --reverse --prompt='tmux session> ' --header='<ENTER>: attach/switch'
+)" || exit 0
+
+[[ -n "${session}" ]] || exit 0
+attach_or_switch "${session}"
