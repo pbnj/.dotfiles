@@ -11,6 +11,7 @@ background-blur = true
 background-opacity = 1.0
 copy-on-select = clipboard
 cursor-color = #ff00ff
+cursor-opacity = 0.3
 custom-shader = ~/.config/ghostty/shaders/cursor_warp.glsl
 macos-option-as-alt = true
 macos-titlebar-style = hidden
