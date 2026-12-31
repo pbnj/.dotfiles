@@ -11,13 +11,15 @@ background-blur = true
 background-opacity = 1.0
 copy-on-select = clipboard
 cursor-color = #ff00ff
-cursor-opacity = 0.3
+# cursor-opacity = 0.3
 custom-shader = ~/.config/ghostty/shaders/cursor_warp.glsl
 macos-option-as-alt = true
 macos-titlebar-style = hidden
 quick-terminal-animation-duration = 0
 quick-terminal-autohide = true
 quick-terminal-position = bottom
+quick-terminal-screen = mouse
+quick-terminal-space-behavior = move
 window-new-tab-position = current
 window-show-tab-bar = auto
 
