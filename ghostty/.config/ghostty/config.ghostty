@@ -21,7 +21,7 @@ window-new-tab-position = current
 window-show-tab-bar = auto
 
 # ghostty +list-fonts
-font-family = "IoskeleyMonoTerm Nerd Font Mono"
+font-family = "JetBrains Mono"
 
 # ghostty +list-themes
 theme = "light:GitHub Light Default,dark:GitHub Dark Default"
@@ -65,7 +65,9 @@ keybind = super+ctrl+right=resize_split:right,10
 keybind = super+ctrl+up=resize_split:up,10
 keybind = super+d=new_split:right
 keybind = super+end=scroll_to_bottom
-keybind = super+enter=toggle_fullscreen
+# tmux can't see the Cmd modifier, so pass Cmd+Enter to it as Alt+Enter for
+# its auto-balanced split. super+ctrl+f still toggles fullscreen.
+keybind = super+enter=text:\x1b\r
 keybind = super+equal=increase_font_size:1
 keybind = super+home=scroll_to_top
 keybind = super+k=clear_screen
